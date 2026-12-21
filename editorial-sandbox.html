@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Editorial Sandbox</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+  }
+  #doc-host {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .doc-frame {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+    background: #fff;
+  }
+</style>
+</head>
+<body>
+  <div id="doc-host"></div>
+<script>
+(function () {
+  "use strict";
+
+  var ORIGIN_RE = /^chrome-extension:\/\/[a-p]{32}$/;
+  var parentOrigin = null;
+  var activeFrame = null;
+  var docHost = document.getElementById("doc-host");
+
+  function postToParent(msg) {
+    if (!parentOrigin) return;
+    var payload = Object.assign({ __bmEditorialSandbox: true }, msg);
+    try {
+      window.parent.postMessage(payload, parentOrigin);
+    } catch (_) {}
+  }
+
+  function renderDocument(html) {
+    var nextFrame = document.createElement("iframe");
+    nextFrame.className = "doc-frame";
+    nextFrame.sandbox = "allow-scripts allow-modals";
+    nextFrame.setAttribute("allow", "fullscreen");
+    nextFrame.srcdoc = String(html || "");
+
+    docHost.textContent = "";
+    docHost.appendChild(nextFrame);
+    activeFrame = nextFrame;
+  }
+
+  window.addEventListener("message", function (e) {
+    if (e.source === window.parent) {
+      if (!ORIGIN_RE.test(e.origin)) return;
+      parentOrigin = e.origin;
+      var msg = e.data;
+      if (!msg || typeof msg !== "object") return;
+      if (msg.type === "render") {
+        renderDocument(msg.html);
+      } else if (msg.type === "print") {
+        if (activeFrame && activeFrame.contentWindow) {
+          try {
+            activeFrame.contentWindow.postMessage({ __bmCmd: "print" }, "*");
+          } catch (_) {}
+        }
+      }
+      return;
+    }
+
+    if (
+      activeFrame &&
+      e.source === activeFrame.contentWindow &&
+      e.data &&
+      e.data.__bmEditorial === true &&
+      e.data.type === "scroll"
+    ) {
+      postToParent({
+        type: "scroll",
+        progress: typeof e.data.progress === "number" ? e.data.progress : 0
+      });
+    }
+  });
+
+  try {
+    window.parent.postMessage({ __bmEditorialSandbox: true, type: "sandbox-ready" }, "*");
+  } catch (_) {}
+})();
+</script>
+</body>
+</html>

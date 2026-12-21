@@ -1,50 +1,222 @@
 (function () {
-  function extractTitle(html) {
-    var m = typeof html === "string" && html.match(/<title[^>]*>([^<]+)<\/title>/i);
-    return (m && m[1].trim()) || "Editorial";
+  "use strict";
+
+  var Runtime = window.BaselineEditorialRuntime;
+  var fontBaseUrl = chrome.runtime.getURL("fonts/");
+
+  var frame = document.getElementById("frame");
+  var progressBar = document.getElementById("progress-bar");
+  var toolbar = document.getElementById("toolbar");
+  var modeBadge = document.getElementById("mode-badge");
+  var printBtn = document.getElementById("print-btn");
+  var downloadBtn = document.getElementById("download-btn");
+  var fsBtn = document.getElementById("fs-btn");
+  var loadingEl = document.getElementById("loading");
+  var emptyEl = document.getElementById("editorial-empty");
+
+  var rawHtml = "";
+  var editorialMode = "report";
+  var docTitle = "AI Report";
+  var vendorAssets = {};
+  var sandboxReady = false;
+  var docReady = false;
+  var hasRendered = false;
+
+  function modeLabel(mode) {
+    return mode === "dashboard" ? "AI Dashboard" : "AI Report";
   }
 
-  function renderHtml(html) {
-    document.title = extractTitle(html);
-    var empty = document.getElementById("editorial-empty");
-    if (empty) empty.remove();
-    var iframe = document.querySelector("iframe");
-    if (iframe) {
-      iframe.srcdoc = html;
-    } else {
-      iframe = document.createElement("iframe");
-      iframe.sandbox = "allow-scripts";
-      iframe.style.cssText = "position:fixed;top:0;left:0;width:100%;height:100%;border:none;margin:0;padding:0";
-      iframe.srcdoc = html;
-      document.body.style.margin = "0";
-      document.body.appendChild(iframe);
+  function fetchTextAsset(relPath) {
+    return fetch(chrome.runtime.getURL(relPath))
+      .then(function (res) {
+        if (!res.ok) throw new Error("Failed to load " + relPath + " (" + res.status + ")");
+        return res.text();
+      })
+      .catch(function (err) {
+        console.warn("[EditorialPage]", err);
+        return "";
+      });
+  }
+
+  function ensureVendorAssets(html) {
+    if (!Runtime) return Promise.resolve({});
+    var tools = Runtime.detectEditorialTools(html);
+    var tasks = [];
+    function queue(key, relPath, transform) {
+      if (vendorAssets[key]) return;
+      tasks.push(fetchTextAsset(relPath).then(function (text) {
+        vendorAssets[key] = transform ? transform(text) : text;
+      }));
+    }
+
+    if (tools.chart) queue("chart", "vendor/chart.umd.min.js");
+    if (tools.lucide) queue("lucide", "vendor/lucide.min.js");
+    if (tools.rough) queue("rough", "vendor/rough.js");
+    if (tools.mermaid) queue("mermaid", "vendor/mermaid.min.js");
+    if (tools.katex) {
+      var katexFontBase = chrome.runtime.getURL("vendor/katex-fonts/");
+      queue("katexJs", "vendor/katex.min.js");
+      queue("katexAutoRender", "vendor/katex-auto-render.min.js");
+      queue("katexCss", "vendor/katex.min.css", function (css) {
+        return css.replace(/url\((['"]?)fonts\//g, "url($1" + katexFontBase);
+      });
+    }
+    if (tools.hljs) {
+      queue("hljsJs", "vendor/highlight.min.js");
+      queue("hljsDarkCss", "vendor/highlight-dark.min.css");
+      queue("hljsLightCss", "vendor/highlight-default.min.css");
+    }
+
+    return Promise.all(tasks).then(function () { return vendorAssets; });
+  }
+
+  function postToSandbox(msg) {
+    if (!frame || !frame.contentWindow) return;
+    try {
+      frame.contentWindow.postMessage(msg, "*");
+    } catch (_) {}
+  }
+
+  function showEmpty() {
+    document.title = modeLabel(editorialMode);
+    if (loadingEl) loadingEl.hidden = true;
+    if (toolbar) toolbar.hidden = true;
+    if (progressBar) progressBar.hidden = true;
+    if (emptyEl) emptyEl.hidden = false;
+  }
+
+  function maybeRender() {
+    if (!sandboxReady || !docReady || !rawHtml) return;
+    var compiled = Runtime
+      ? Runtime.compileEditorialDocument({
+          rawHtml: rawHtml,
+          mode: "extension",
+          editorialType: editorialMode,
+          title: docTitle,
+          fontBaseUrl: fontBaseUrl,
+          vendorAssets: vendorAssets
+        })
+      : rawHtml;
+
+    postToSandbox({ type: "render", html: compiled });
+    hasRendered = true;
+    if (emptyEl) emptyEl.hidden = true;
+    if (loadingEl) loadingEl.hidden = true;
+    if (toolbar) toolbar.hidden = false;
+    if (modeBadge) modeBadge.textContent = modeLabel(editorialMode);
+    if (progressBar) {
+      progressBar.hidden = editorialMode === "dashboard";
+      progressBar.style.width = "0%";
     }
   }
 
-  function renderEmpty() {
-    document.title = "Editorial";
-    if (document.querySelector("iframe") || document.getElementById("editorial-empty")) return;
-    document.body.style.cssText = "margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#666;background:#fafafa;";
-    var msg = document.createElement("div");
-    msg.id = "editorial-empty";
-    msg.style.cssText = "text-align:center;padding:24px;font-size:14px;line-height:1.6;";
-    msg.textContent = "This editorial preview has expired. Return to the document and generate it again.";
-    document.body.appendChild(msg);
+  function loadDocument(html, mode, title) {
+    if (typeof html !== "string" || !html.trim()) {
+      showEmpty();
+      return;
+    }
+    rawHtml = html;
+    editorialMode = mode === "dashboard" ? "dashboard" : "report";
+    var fallback = modeLabel(editorialMode);
+    docTitle = String(title || (Runtime ? Runtime.extractEditorialTitle(rawHtml, fallback) : fallback)).trim() || fallback;
+    document.title = docTitle;
+    docReady = false;
+    if (emptyEl) emptyEl.hidden = true;
+    if (loadingEl && !hasRendered) loadingEl.hidden = false;
+
+    ensureVendorAssets(rawHtml).then(function () {
+      docReady = true;
+      maybeRender();
+    });
   }
 
-  chrome.storage.session.get("editorialHtml", function (result) {
-    if (result && typeof result.editorialHtml === "string" && result.editorialHtml) {
-      chrome.storage.session.remove("editorialHtml");
-      renderHtml(result.editorialHtml);
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      if (document.exitFullscreen) document.exitFullscreen();
     } else {
-      renderEmpty();
+      var root = document.documentElement;
+      if (root && root.requestFullscreen) {
+        var p = root.requestFullscreen();
+        if (p && typeof p.catch === "function") p.catch(function () {});
+      }
     }
+  }
+
+  function downloadStandalone() {
+    if (!rawHtml) return;
+    var standalone = Runtime
+      ? Runtime.compileEditorialDocument({
+          rawHtml: rawHtml,
+          mode: "standalone",
+          editorialType: editorialMode,
+          title: docTitle
+        })
+      : rawHtml;
+    var safeName = String(docTitle || modeLabel(editorialMode))
+      .replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, "")
+      .trim() || modeLabel(editorialMode);
+    var blob = new Blob([standalone], { type: "text/html;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = safeName + ".html";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  if (printBtn) {
+    printBtn.addEventListener("click", function () {
+      if (hasRendered) postToSandbox({ type: "print" });
+    });
+  }
+  if (downloadBtn) {
+    downloadBtn.addEventListener("click", downloadStandalone);
+  }
+  if (fsBtn) {
+    fsBtn.addEventListener("click", toggleFullscreen);
+  }
+  document.addEventListener("fullscreenchange", function () {
+    if (fsBtn) fsBtn.classList.toggle("active", !!document.fullscreenElement);
   });
 
   window.addEventListener("message", function (e) {
-    if (e.origin !== location.origin) return;
-    if (e.data && e.data.type === "editorial-html" && typeof e.data.html === "string") {
-      renderHtml(e.data.html);
+    if (frame && e.source === frame.contentWindow && e.data && e.data.__bmEditorialSandbox === true) {
+      if (e.data.type === "sandbox-ready") {
+        sandboxReady = true;
+        maybeRender();
+      } else if (e.data.type === "scroll" && progressBar && !progressBar.hidden) {
+        var p = typeof e.data.progress === "number" ? Math.max(0, Math.min(1, e.data.progress)) : 0;
+        progressBar.style.width = (p * 100).toFixed(2) + "%";
+      }
+      return;
+    }
+
+    if (e.origin === location.origin && e.data && e.data.type === "editorial-html" && typeof e.data.html === "string") {
+      loadDocument(e.data.html, e.data.mode, e.data.title);
+    }
+  });
+
+  chrome.storage.session.get(["editorialHtml", "editorialMode", "editorialTitle"], function (result) {
+    if (result && typeof result.editorialHtml === "string" && result.editorialHtml) {
+      var html = result.editorialHtml;
+      var mode = result.editorialMode || "report";
+      var title = typeof result.editorialTitle === "string" ? result.editorialTitle : "";
+      chrome.storage.session.remove(["editorialHtml", "editorialMode", "editorialTitle"]);
+      loadDocument(html, mode, title);
+      return;
+    }
+
+    if (window.opener && !window.opener.closed) {
+      try {
+        window.opener.postMessage({ type: "editorial-ready" }, location.origin);
+      } catch (_) {}
+      setTimeout(function () {
+        if (!rawHtml && !hasRendered) showEmpty();
+      }, 2500);
+    } else {
+      showEmpty();
     }
   });
 })();

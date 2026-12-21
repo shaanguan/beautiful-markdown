@@ -100,7 +100,7 @@
     }
   ],
   "sandbox": {
-    "pages": ["slides-sandbox.html"]
+    "pages": ["slides-sandbox.html", "editorial-sandbox.html"]
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self';",

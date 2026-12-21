@@ -33,9 +33,11 @@
 importScripts("/src/translator-core.js");
 importScripts("/src/viewer-launch.js");
 importScripts("/src/slides-runtime.js");
+importScripts("/src/editorial-runtime.js");
 
 const Core = self.BaselineTranslatorCore;
 const SlidesRuntime = self.BaselineSlidesRuntime;
+const EditorialRuntime = self.BaselineEditorialRuntime;
 
 // ── Session map: bridges the originating tab and the viewer tab ────
 //
@@ -658,9 +660,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     var validCacheKey = isValidEditorialCacheKey(msg.cacheKey) ? msg.cacheKey : "";
     var rawHtml = String(msg.html || "");
     var isSlidesDl = SlidesRuntime && SlidesRuntime.looksLikeSlides(rawHtml, msg.editorialMode);
+    var safeBase = safeFilename.replace(/^.*\//, "").replace(/\.[^.]+$/, "").trim() || (isSlidesDl ? "AI Slides" : "AI Report");
     if (isSlidesDl && !/<!--\s*BM_STANDALONE_SLIDES\s*-->/.test(rawHtml)) {
-      var safeBase = safeFilename.replace(/^.*\//, "").replace(/\.[^.]+$/, "").trim() || "AI Slides";
       rawHtml = SlidesRuntime.buildStandalonePlayerHtml(rawHtml, safeBase);
+    } else if (!isSlidesDl && EditorialRuntime && !/<!--\s*BM_STANDALONE_EDITORIAL\s*-->/.test(rawHtml)) {
+      rawHtml = EditorialRuntime.compileEditorialDocument({
+        rawHtml: rawHtml,
+        mode: "standalone",
+        editorialType: msg.editorialMode === "dashboard" ? "dashboard" : "report",
+        title: safeBase
+      });
     }
     var dataUrl = "data:text/html;charset=utf-8," + encodeURIComponent(rawHtml);
     chrome.downloads.download({
@@ -769,10 +778,16 @@ function handleEditorialPort(port) {
           if (cancelled) return;
           if (m.type === "chunk") {
             var chunkText = m.text || "";
-            var slidesCount = (msg.editorialMode === "slides" && SlidesRuntime)
+            var edMode = msg.editorialMode || "slides";
+            var slidesCount = (edMode === "slides" && SlidesRuntime)
               ? SlidesRuntime.countStreamedSlides(chunkText)
               : 0;
-            safePost(port, { type: "chunk", tokens: chunkText.length, slidesCount: slidesCount });
+            safePost(port, {
+              type: "chunk",
+              tokens: chunkText.length,
+              slidesCount: slidesCount,
+              editorialMode: edMode
+            });
           } else if (m.type === "done") {
             var html = m.text || "";
             var isSlides = SlidesRuntime
@@ -784,19 +799,34 @@ function handleEditorialPort(port) {
               .replace(/^\.+/, "")
               .replace(/\.\./g, "")
               .trim() || "document";
+            var edType = msg.editorialMode === "dashboard" ? "dashboard" : "report";
             var sKey = isSlides ? "slidesHtml" : "editorialHtml";
             var page = isSlides ? "slides-player.html" : "editorial.html";
             var sData = {};
             sData[sKey] = html;
-            if (isSlides) sData.slidesTitle = base;
+            if (isSlides) {
+              sData.slidesTitle = base;
+            } else {
+              sData.editorialMode = edType;
+              sData.editorialTitle = base;
+            }
             chrome.storage.session.set(sData, () => {
               chrome.tabs.create({ url: chrome.runtime.getURL(page) });
             });
-            // Download — wrap in standalone player if slides
+            // Download — wrap in standalone player if slides, compile standalone if report/dashboard
             var folders = { slides: "AI Slides", report: "AI Report", dashboard: "AI Dashboard" };
             var folder = folders[msg.editorialMode] || "AI Slides";
             var dlFilename = "Beautiful Markdown/" + folder + "/" + base + ".html";
-            var dlHtml = isSlides ? wrapSlidesAsStandalone(html, base) : html;
+            var dlHtml = isSlides
+              ? wrapSlidesAsStandalone(html, base)
+              : (EditorialRuntime
+                  ? EditorialRuntime.compileEditorialDocument({
+                      rawHtml: html,
+                      mode: "standalone",
+                      editorialType: edType,
+                      title: base
+                    })
+                  : html);
             var dataUrl = "data:text/html;charset=utf-8," + encodeURIComponent(dlHtml);
             var validCacheKey = isValidEditorialCacheKey(msg.cacheKey) ? msg.cacheKey : "";
             chrome.downloads.download({
@@ -995,6 +1025,7 @@ async function runEditorial({ markdown, settings, editorialMode }, port, ctx) {
   const opts = settings || {};
   const mode = editorialMode || "slides";
   const isSlidesMode = mode === "slides";
+  const isDashboardMode = mode === "dashboard";
   const systemPrompt = await loadEditorialPrompt(mode);
   const userPrompt = isSlidesMode
     ? (
@@ -1002,17 +1033,24 @@ async function runEditorial({ markdown, settings, editorialMode }, port, ctx) {
         "请直接从 === DECK === 开始输出（包含共享字体与 CSS），接着按顺序输出 === SLIDE 1 ===、=== SLIDE 2 === ... 每一页幻灯片。\n\n" +
         "---\n\n" + markdown
       )
-    : (
-        "这是自动化调用，跳过方案描述，直接输出完整 HTML。不要用 markdown 代码块包裹，直接输出 HTML 源码。\n\n" +
-        "---\n\n" + markdown
-      );
+    : isDashboardMode
+      ? (
+          "这是自动化一次性调用：不要提问、不要输出方案说明、不要使用 markdown 代码块包裹。\n" +
+          "请直接从 <!DOCTYPE html> 开始输出完整的交互式数据仪表盘 HTML 源码，确保所有筛选、搜索、排序与图表更新均真实可用且严禁编造数据。\n\n" +
+          "---\n\n" + markdown
+        )
+      : (
+          "这是自动化一次性调用：不要提问、不要输出方案说明、不要使用 markdown 代码块包裹。\n" +
+          "请直接从 <!DOCTYPE html> 开始输出完整的出版级交互式报告 HTML 源码，保留原文全部深度内容且严禁编造数据。\n\n" +
+          "---\n\n" + markdown
+        );
 
   const result = await streamWithModel({
     prompt: userPrompt,
     systemPrompt,
     opts,
     ctx,
-    temperature: isSlidesMode ? 0.65 : 0.35,
+    temperature: isSlidesMode ? 0.65 : (isDashboardMode ? 0.45 : 0.55),
     inactivityTimeoutMs: 180_000,
     onChunk: (_delta, accum) => {
       safePost(port, { type: "chunk", text: accum });
@@ -1034,11 +1072,16 @@ async function runEditorial({ markdown, settings, editorialMode }, port, ctx) {
   }
 
   let html = String(result.output || "");
-  const fence = html.trim().match(/^```(?:html|markdown|md)?\s*\r?\n([\s\S]*)\r?\n```$/i);
-  if (fence) html = fence[1];
   if (isSlidesMode) {
+    const fence = html.trim().match(/^```(?:html|markdown|md)?\s*\r?\n([\s\S]*)\r?\n```$/i);
+    if (fence) html = fence[1];
     const firstDelim = html.search(/^[ \t]*===[ \t]*(?:DECK|SLIDE[ \t]+\d+)[ \t]*===[ \t]*$/im);
     if (firstDelim > 0) html = html.slice(firstDelim);
+  } else if (EditorialRuntime && typeof EditorialRuntime.stripEditorialOutput === "function") {
+    html = EditorialRuntime.stripEditorialOutput(html);
+  } else {
+    const fence = html.trim().match(/^```(?:html|markdown|md)?\s*\r?\n([\s\S]*)\r?\n```$/i);
+    if (fence) html = fence[1];
   }
 
   safePost(port, { type: "done", text: html });

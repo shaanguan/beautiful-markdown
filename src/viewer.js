@@ -635,7 +635,7 @@
         try { port = chrome.runtime.connect({ name: "editorial-direct" }); }
         catch (e) { resolve({ error: "无法连接后台服务" }); return; }
         var pill = window.BaselineSurface
-          ? window.BaselineSurface.createPill(function () { try { port.disconnect(); } catch (_) {} pill.remove(); })
+          ? window.BaselineSurface.createPill(function () { try { port.disconnect(); } catch (_) {} pill.remove(); }, m)
           : null;
         var settled = false;
         port.onMessage.addListener(function (msg) {
@@ -1308,6 +1308,12 @@
               window.open(spUrl, "_blank");
             });
           } else {
+            var edType = editorialMode === "dashboard" ? "dashboard" : "report";
+            chrome.storage.session.set({
+              editorialHtml: edHtml,
+              editorialMode: edType,
+              editorialTitle: base
+            });
             var edUrl = chrome.runtime.getURL("editorial.html");
             var w2 = window.open(edUrl, "_blank");
             if (w2) {
@@ -1321,7 +1327,7 @@
                 if (e.origin !== location.origin || e.source !== w2) return;
                 if (e.data && e.data.type === "editorial-ready") {
                   cleanupEdReady();
-                  w2.postMessage({ type: "editorial-html", html: edHtml }, location.origin);
+                  w2.postMessage({ type: "editorial-html", html: edHtml, mode: edType, title: base }, location.origin);
                 }
               }
               window.addEventListener("message", edReady);
@@ -1332,9 +1338,17 @@
           var edFolders = { slides: "AI Slides", report: "AI Report", dashboard: "AI Dashboard" };
           var folder = edFolders[editorialMode] || "AI Slides";
           var dlFilename = "Beautiful Markdown/" + folder + "/" + base + ".html";
-          var dlHtml = (isSlides && window.BaselineSlidesRuntime)
-            ? window.BaselineSlidesRuntime.buildStandalonePlayerHtml(edHtml, base)
-            : edHtml;
+          var dlHtml = edHtml;
+          if (isSlides && window.BaselineSlidesRuntime) {
+            dlHtml = window.BaselineSlidesRuntime.buildStandalonePlayerHtml(edHtml, base);
+          } else if (!isSlides && window.BaselineEditorialRuntime) {
+            dlHtml = window.BaselineEditorialRuntime.compileEditorialDocument({
+              rawHtml: edHtml,
+              mode: "standalone",
+              editorialType: editorialMode === "dashboard" ? "dashboard" : "report",
+              title: base
+            });
+          }
           var blob = new Blob([dlHtml], { type: "text/html;charset=utf-8" });
           var dlUrl = URL.createObjectURL(blob);
           chrome.downloads.download({

@@ -6,7 +6,14 @@
 (function (root) {
   "use strict";
 
-  function createEditorialPill(onCancel) {
+  function createEditorialPill(onCancel, mode) {
+    var modeLabels = {
+      slides: "AI Slides",
+      report: "AI Report",
+      dashboard: "AI Dashboard"
+    };
+    var modeName = modeLabels[mode] || "";
+    var baseLabel = modeName ? ("Generating " + modeName + "…") : "Generating…";
     var el = document.createElement("div");
     el.id = "bsw-editorial-pill";
     el.style.cssText =
@@ -22,7 +29,7 @@
       "width:14px;height:14px;border:2px solid rgba(255,255,255,.3);" +
       "border-top-color:#fff;border-radius:50%;animation:bsw-spin .6s linear infinite;flex-shrink:0;";
     var label = document.createElement("span");
-    label.textContent = "Generating…";
+    label.textContent = baseLabel;
     var btn = document.createElement("button");
     btn.textContent = "Cancel";
     btn.style.cssText =
@@ -43,11 +50,11 @@
     return {
       update: function (tokens, slidesCount) {
         if (slidesCount > 0) {
-          label.textContent = "Generating… " + slidesCount + " slides · " + tokens.toLocaleString() + " chars";
+          label.textContent = baseLabel + " " + slidesCount + " slides · " + tokens.toLocaleString() + " chars";
         } else if (tokens > 0) {
-          label.textContent = "Generating… " + tokens.toLocaleString() + " chars";
+          label.textContent = baseLabel + " " + tokens.toLocaleString() + " chars";
         } else {
-          label.textContent = "Generating…";
+          label.textContent = baseLabel;
         }
       },
       error: function (msg) {
@@ -1358,7 +1365,12 @@
         : rawBase;
       var data = {};
       data[storageKey] = html;
-      if (isSlides) data.slidesTitle = base;
+      if (isSlides) {
+        data.slidesTitle = base;
+      } else {
+        data.editorialMode = mode === "dashboard" ? "dashboard" : "report";
+        data.editorialTitle = base;
+      }
       chrome.storage.session.set(data, function () {
         chrome.runtime.sendMessage({ type: "openExtensionPage", page: page });
       });
@@ -1400,7 +1412,7 @@
         var pill = createEditorialPill(function () {
           try { port.disconnect(); } catch (_) {}
           pill.remove();
-        });
+        }, m);
 
         var settled = false;
         port.onMessage.addListener(function (msg) {
