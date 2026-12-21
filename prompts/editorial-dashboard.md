@@ -62,6 +62,11 @@ The runtime **automatically detects and injects** these offline-bundled librarie
 - **KaTeX (Math)** — Use `$$ ... $$` or `\( ... \)` only. **NEVER** use single `$...$` (reserved for literal currency like `$120` or `$5.4M`).
 - **Highlight.js (Code)** — Use `<pre><code class="language-...">...</code></pre>` for concise config/query/API panels when relevant.
 
+### Optional Pre-Injected Design Primitives & Streaming Order
+- The runtime pre-injects theme-synced CSS variables (`--bm-bg`, `--bm-surface`, `--bm-surface-2`, `--bm-ink`, `--bm-muted`, `--bm-border`, `--bm-accent`, `--bm-good`, `--bm-warn`, `--bm-bad`, `--bm-radius`, `--bm-font-sans`, `--bm-font-mono`) and zero-config `.bm-*` primitives (`.bm-card`, `.bm-panel`, `.bm-kpi`, `.bm-kpi-label`, `.bm-kpi-value`, `.bm-kpi-delta`, `.bm-grid-2`, `.bm-grid-3`, `.bm-table-wrap`, `.bm-table`, `.bm-controls`, `.bm-field`, `.bm-slider`, `.bm-tabs`, `.bm-tab`, `.bm-chip`, `.bm-badge`, `.bm-progress`) **before** your `<style>`.
+- Reuse them to slash CSS boilerplate and keep interactive controls crisp out of the box, OR override freely for a bespoke cockpit palette.
+- **Streaming-Friendly Order**: Always emit `<style>` inside `<head>` first → clean semantic HTML skeleton & KPI/table containers in `<body>` → one defensive `<script>` IIFE at the very end of `<body>`, so the cockpit renders progressively while generation streams.
+
 ---
 
 ## 5. Delivery & Engineering Safety

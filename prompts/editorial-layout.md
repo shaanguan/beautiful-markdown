@@ -95,6 +95,10 @@ Use whenever the source contains numeric trends, benchmarks, breakdowns, shares,
 - For hero motifs, bespoke diagrams, timelines, or layered visual metaphors, craft crisp inline `<svg>` artwork using `viewBox` and your exact palette tokens.
 - Add tasteful, restrained entrance motion using `@keyframes` in `=== DECK ===` with staggered `animation-delay` (total reveal ≤ `0.7s`, `animation-fill-mode: both`, subtle `translateY(14px)` + `opacity`). Avoid looping/bouncy distractions.
 
+### Optional Pre-Injected Design Primitives (`--bm-*` & `.bm-*`)
+- Every slide already receives theme-synced CSS variables (`--bm-bg`, `--bm-surface`, `--bm-ink`, `--bm-muted`, `--bm-border`, `--bm-accent`, etc.) and zero-boilerplate `.bm-*` utility classes (`.bm-card`, `.bm-panel`, `.bm-callout`, `.bm-kpi`, `.bm-grid-2`, `.bm-grid-3`, `.bm-table`, `.bm-badge`, `.bm-controls`, `.bm-slider`, `.bm-tabs`, `.bm-chip`) **before** your `=== DECK ===` `<style>`.
+- Reuse them whenever they speed up clean layouts, or freely override any token/class when a custom art direction fits the deck better.
+
 ---
 
 ## 4. Exact Delivery Contract

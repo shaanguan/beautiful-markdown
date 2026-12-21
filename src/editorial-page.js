@@ -13,17 +13,38 @@
   var fsBtn = document.getElementById("fs-btn");
   var loadingEl = document.getElementById("loading");
   var emptyEl = document.getElementById("editorial-empty");
+  var streamPill = document.getElementById("stream-pill");
+  var streamStatus = document.getElementById("stream-status");
+  var streamStop = document.getElementById("stream-stop");
 
   var rawHtml = "";
   var editorialMode = "report";
   var docTitle = "AI Report";
+  var hostTheme = null;
   var vendorAssets = {};
   var sandboxReady = false;
   var docReady = false;
   var hasRendered = false;
 
+  var isStreaming = false;
+  var streamPort = null;
+  var idiomorphJs = "";
+  var idiomorphPromise = null;
+  var streamShellMounted = false;
+  var streamPatchTimer = 0;
+  var pendingSnapshot = null;
+  var lastScrollY = 0;
+
   function modeLabel(mode) {
     return mode === "dashboard" ? "AI Dashboard" : "AI Report";
+  }
+
+  function updateStreamPill(visible, text) {
+    if (!streamPill) return;
+    streamPill.hidden = !visible;
+    if (visible && streamStatus && text) {
+      streamStatus.textContent = text;
+    }
   }
 
   function fetchTextAsset(relPath) {
@@ -36,6 +57,17 @@
         console.warn("[EditorialPage]", err);
         return "";
       });
+  }
+
+  function ensureIdiomorph() {
+    if (idiomorphJs) return Promise.resolve(idiomorphJs);
+    if (!idiomorphPromise) {
+      idiomorphPromise = fetchTextAsset("vendor/idiomorph.min.js").then(function (code) {
+        idiomorphJs = code || "";
+        return idiomorphJs;
+      });
+    }
+    return idiomorphPromise;
   }
 
   function ensureVendorAssets(html) {
@@ -77,12 +109,16 @@
     } catch (_) {}
   }
 
-  function showEmpty() {
+  function showEmpty(message) {
     document.title = modeLabel(editorialMode);
     if (loadingEl) loadingEl.hidden = true;
     if (toolbar) toolbar.hidden = true;
     if (progressBar) progressBar.hidden = true;
-    if (emptyEl) emptyEl.hidden = false;
+    updateStreamPill(false);
+    if (emptyEl) {
+      if (message) emptyEl.textContent = message;
+      emptyEl.hidden = false;
+    }
   }
 
   function maybeRender() {
@@ -94,10 +130,13 @@
           editorialType: editorialMode,
           title: docTitle,
           fontBaseUrl: fontBaseUrl,
-          vendorAssets: vendorAssets
+          vendorAssets: vendorAssets,
+          theme: hostTheme,
+          restoreScrollY: lastScrollY
         })
       : rawHtml;
 
+    streamShellMounted = false;
     postToSandbox({ type: "render", html: compiled });
     hasRendered = true;
     if (emptyEl) emptyEl.hidden = true;
@@ -106,15 +145,15 @@
     if (modeBadge) modeBadge.textContent = modeLabel(editorialMode);
     if (progressBar) {
       progressBar.hidden = editorialMode === "dashboard";
-      progressBar.style.width = "0%";
     }
   }
 
-  function loadDocument(html, mode, title) {
+  function loadDocument(html, mode, title, theme) {
     if (typeof html !== "string" || !html.trim()) {
       showEmpty();
       return;
     }
+    if (theme) hostTheme = theme;
     rawHtml = html;
     editorialMode = mode === "dashboard" ? "dashboard" : "report";
     var fallback = modeLabel(editorialMode);
@@ -122,12 +161,158 @@
     document.title = docTitle;
     docReady = false;
     if (emptyEl) emptyEl.hidden = true;
-    if (loadingEl && !hasRendered) loadingEl.hidden = false;
+    if (loadingEl && !hasRendered && !streamShellMounted) loadingEl.hidden = false;
 
     ensureVendorAssets(rawHtml).then(function () {
       docReady = true;
       maybeRender();
     });
+  }
+
+  function flushStreamPatch() {
+    streamPatchTimer = 0;
+    if (!isStreaming || !pendingSnapshot) return;
+    var snap = pendingSnapshot;
+    pendingSnapshot = null;
+    if (!sandboxReady || !idiomorphJs || !snap.hasContent || !Runtime) return;
+
+    if (!streamShellMounted) {
+      var shellHtml = Runtime.buildStreamingShellDocument({
+        editorialType: editorialMode,
+        fontBaseUrl: fontBaseUrl,
+        theme: hostTheme,
+        idiomorphJs: idiomorphJs,
+        title: docTitle,
+        isWidget: false
+      });
+      postToSandbox({ type: "stream-init", html: shellHtml });
+      streamShellMounted = true;
+      if (emptyEl) emptyEl.hidden = true;
+      if (loadingEl) loadingEl.hidden = true;
+      if (progressBar) {
+        progressBar.hidden = editorialMode === "dashboard";
+        progressBar.style.width = "0%";
+      }
+    }
+    postToSandbox({
+      type: "stream-patch",
+      css: snap.css,
+      bodyHtml: snap.bodyHtml
+    });
+  }
+
+  function applyStreamingChunk(partialText) {
+    if (!Runtime || typeof Runtime.extractStreamingSnapshot !== "function") return;
+    var chars = String(partialText || "").length;
+    updateStreamPill(true, "Streaming " + modeLabel(editorialMode) + " · " + chars.toLocaleString() + " chars");
+
+    var snap = Runtime.extractStreamingSnapshot(partialText, docTitle || modeLabel(editorialMode));
+    if (snap.title && snap.title !== modeLabel(editorialMode)) {
+      docTitle = snap.title;
+      document.title = docTitle;
+    }
+    if (!snap.hasContent) return;
+
+    pendingSnapshot = snap;
+    if (!idiomorphJs) {
+      ensureIdiomorph().then(function () {
+        if (isStreaming && pendingSnapshot && !streamPatchTimer) {
+          streamPatchTimer = setTimeout(flushStreamPatch, 20);
+        }
+      });
+      return;
+    }
+    if (!streamPatchTimer) {
+      streamPatchTimer = setTimeout(flushStreamPatch, 140);
+    }
+  }
+
+  function finalizeStream(finalText, mode, title, theme, wasCancelled) {
+    isStreaming = false;
+    if (streamPatchTimer) {
+      clearTimeout(streamPatchTimer);
+      streamPatchTimer = 0;
+    }
+    pendingSnapshot = null;
+    updateStreamPill(false);
+
+    var text = String(finalText || "");
+    if (!text.trim()) {
+      if (!streamShellMounted) {
+        showEmpty(wasCancelled ? "Generation stopped before any content arrived." : undefined);
+      }
+      return;
+    }
+    loadDocument(text, mode || editorialMode, title || docTitle, theme || hostTheme);
+  }
+
+  function attachStream(streamId, initialMode) {
+    isStreaming = true;
+    editorialMode = initialMode === "dashboard" ? "dashboard" : "report";
+    docTitle = modeLabel(editorialMode);
+    document.title = docTitle;
+    lastScrollY = 0;
+    if (emptyEl) emptyEl.hidden = true;
+    if (toolbar) toolbar.hidden = true;
+    if (loadingEl) loadingEl.hidden = false;
+    updateStreamPill(true, "Streaming " + modeLabel(editorialMode) + "…");
+    ensureIdiomorph();
+
+    try {
+      streamPort = chrome.runtime.connect({ name: "editorial-stream" });
+    } catch (_) {
+      isStreaming = false;
+      updateStreamPill(false);
+      showEmpty("Unable to connect to stream service.");
+      return;
+    }
+
+    streamPort.onMessage.addListener(function (msg) {
+      if (!msg) return;
+      if (msg.type === "init") {
+        if (msg.theme) hostTheme = msg.theme;
+        if (msg.edType) editorialMode = msg.edType === "dashboard" ? "dashboard" : "report";
+        if (msg.title) {
+          docTitle = String(msg.title);
+          document.title = docTitle;
+        }
+        if (msg.status === "done") {
+          finalizeStream(msg.text, editorialMode, docTitle, hostTheme, false);
+        } else if (msg.status === "cancelled") {
+          finalizeStream(msg.text, editorialMode, docTitle, hostTheme, true);
+        } else if (msg.status === "error") {
+          isStreaming = false;
+          updateStreamPill(false);
+          showEmpty(msg.errorMessage || "Generation failed.");
+        } else if (msg.text) {
+          applyStreamingChunk(msg.text);
+        }
+      } else if (msg.type === "stream-chunk") {
+        applyStreamingChunk(msg.text);
+      } else if (msg.type === "stream-done") {
+        finalizeStream(msg.text, msg.mode === "dashboard" ? "dashboard" : editorialMode, msg.title, msg.theme, false);
+      } else if (msg.type === "stream-cancelled") {
+        finalizeStream(msg.text, msg.mode === "dashboard" ? "dashboard" : editorialMode, msg.title, msg.theme, true);
+      } else if (msg.type === "stream-error") {
+        isStreaming = false;
+        updateStreamPill(false);
+        if (!streamShellMounted) showEmpty(msg.message || "Generation failed.");
+      } else if (msg.type === "stream-missing") {
+        isStreaming = false;
+        updateStreamPill(false);
+        showEmpty("This editorial generation session has expired.");
+      }
+    });
+
+    streamPort.onDisconnect.addListener(function () {
+      streamPort = null;
+      if (isStreaming) {
+        isStreaming = false;
+        updateStreamPill(false);
+      }
+    });
+
+    streamPort.postMessage({ type: "attachStream", streamId: streamId });
   }
 
   function toggleFullscreen() {
@@ -149,7 +334,8 @@
           rawHtml: rawHtml,
           mode: "standalone",
           editorialType: editorialMode,
-          title: docTitle
+          title: docTitle,
+          theme: hostTheme
         })
       : rawHtml;
     var safeName = String(docTitle || modeLabel(editorialMode))
@@ -177,6 +363,13 @@
   if (fsBtn) {
     fsBtn.addEventListener("click", toggleFullscreen);
   }
+  if (streamStop) {
+    streamStop.addEventListener("click", function () {
+      if (streamPort) {
+        try { streamPort.postMessage({ type: "cancelStream" }); } catch (_) {}
+      }
+    });
+  }
   document.addEventListener("fullscreenchange", function () {
     if (fsBtn) fsBtn.classList.toggle("active", !!document.fullscreenElement);
   });
@@ -185,38 +378,55 @@
     if (frame && e.source === frame.contentWindow && e.data && e.data.__bmEditorialSandbox === true) {
       if (e.data.type === "sandbox-ready") {
         sandboxReady = true;
-        maybeRender();
-      } else if (e.data.type === "scroll" && progressBar && !progressBar.hidden) {
-        var p = typeof e.data.progress === "number" ? Math.max(0, Math.min(1, e.data.progress)) : 0;
-        progressBar.style.width = (p * 100).toFixed(2) + "%";
+        if (isStreaming && pendingSnapshot && !streamPatchTimer) {
+          flushStreamPatch();
+        } else {
+          maybeRender();
+        }
+      } else if (e.data.type === "scroll") {
+        if (typeof e.data.scrollY === "number" && Number.isFinite(e.data.scrollY)) {
+          lastScrollY = e.data.scrollY;
+        }
+        if (progressBar && !progressBar.hidden) {
+          var p = typeof e.data.progress === "number" ? Math.max(0, Math.min(1, e.data.progress)) : 0;
+          progressBar.style.width = (p * 100).toFixed(2) + "%";
+        }
       }
       return;
     }
 
     if (e.origin === location.origin && e.data && e.data.type === "editorial-html" && typeof e.data.html === "string") {
-      loadDocument(e.data.html, e.data.mode, e.data.title);
+      loadDocument(e.data.html, e.data.mode, e.data.title, e.data.theme);
     }
   });
 
-  chrome.storage.session.get(["editorialHtml", "editorialMode", "editorialTitle"], function (result) {
-    if (result && typeof result.editorialHtml === "string" && result.editorialHtml) {
-      var html = result.editorialHtml;
-      var mode = result.editorialMode || "report";
-      var title = typeof result.editorialTitle === "string" ? result.editorialTitle : "";
-      chrome.storage.session.remove(["editorialHtml", "editorialMode", "editorialTitle"]);
-      loadDocument(html, mode, title);
-      return;
-    }
+  var params = new URLSearchParams(location.search);
+  var streamId = params.get("stream");
+  var modeParam = params.get("mode");
+  if (streamId) {
+    attachStream(streamId, modeParam);
+  } else {
+    chrome.storage.session.get(["editorialHtml", "editorialMode", "editorialTitle", "editorialTheme"], function (result) {
+      if (result && typeof result.editorialHtml === "string" && result.editorialHtml) {
+        var html = result.editorialHtml;
+        var mode = result.editorialMode || "report";
+        var title = typeof result.editorialTitle === "string" ? result.editorialTitle : "";
+        var theme = result.editorialTheme || null;
+        chrome.storage.session.remove(["editorialHtml", "editorialMode", "editorialTitle", "editorialTheme"]);
+        loadDocument(html, mode, title, theme);
+        return;
+      }
 
-    if (window.opener && !window.opener.closed) {
-      try {
-        window.opener.postMessage({ type: "editorial-ready" }, location.origin);
-      } catch (_) {}
-      setTimeout(function () {
-        if (!rawHtml && !hasRendered) showEmpty();
-      }, 2500);
-    } else {
-      showEmpty();
-    }
-  });
+      if (window.opener && !window.opener.closed) {
+        try {
+          window.opener.postMessage({ type: "editorial-ready" }, location.origin);
+        } catch (_) {}
+        setTimeout(function () {
+          if (!rawHtml && !hasRendered && !isStreaming) showEmpty();
+        }, 2500);
+      } else {
+        showEmpty();
+      }
+    });
+  }
 })();

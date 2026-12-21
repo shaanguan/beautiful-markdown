@@ -38,6 +38,9 @@
   var ORIGIN_RE = /^chrome-extension:\/\/[a-p]{32}$/;
   var parentOrigin = null;
   var activeFrame = null;
+  var isStreamingFrame = false;
+  var streamShellReady = false;
+  var bufferedPatch = null;
   var docHost = document.getElementById("doc-host");
 
   function postToParent(msg) {
@@ -49,6 +52,9 @@
   }
 
   function renderDocument(html) {
+    isStreamingFrame = false;
+    streamShellReady = false;
+    bufferedPatch = null;
     var nextFrame = document.createElement("iframe");
     nextFrame.className = "doc-frame";
     nextFrame.sandbox = "allow-scripts allow-modals";
@@ -60,6 +66,33 @@
     activeFrame = nextFrame;
   }
 
+  function initStreamShell(html) {
+    isStreamingFrame = true;
+    streamShellReady = false;
+    var nextFrame = document.createElement("iframe");
+    nextFrame.className = "doc-frame";
+    nextFrame.sandbox = "allow-scripts allow-modals";
+    nextFrame.srcdoc = String(html || "");
+
+    docHost.textContent = "";
+    docHost.appendChild(nextFrame);
+    activeFrame = nextFrame;
+  }
+
+  function sendPatchToFrame(css, bodyHtml) {
+    if (!isStreamingFrame || !activeFrame || !activeFrame.contentWindow) return;
+    if (!streamShellReady) {
+      bufferedPatch = { css: css, bodyHtml: bodyHtml };
+      return;
+    }
+    try {
+      activeFrame.contentWindow.postMessage(
+        { __bmStreamCmd: "patch", css: css, bodyHtml: bodyHtml },
+        "*"
+      );
+    } catch (_) {}
+  }
+
   window.addEventListener("message", function (e) {
     if (e.source === window.parent) {
       if (!ORIGIN_RE.test(e.origin)) return;
@@ -68,6 +101,10 @@
       if (!msg || typeof msg !== "object") return;
       if (msg.type === "render") {
         renderDocument(msg.html);
+      } else if (msg.type === "stream-init") {
+        initStreamShell(msg.html);
+      } else if (msg.type === "stream-patch") {
+        sendPatchToFrame(msg.css, msg.bodyHtml);
       } else if (msg.type === "print") {
         if (activeFrame && activeFrame.contentWindow) {
           try {
@@ -82,13 +119,23 @@
       activeFrame &&
       e.source === activeFrame.contentWindow &&
       e.data &&
-      e.data.__bmEditorial === true &&
-      e.data.type === "scroll"
+      e.data.__bmEditorial === true
     ) {
-      postToParent({
-        type: "scroll",
-        progress: typeof e.data.progress === "number" ? e.data.progress : 0
-      });
+      if (e.data.type === "stream-shell-ready") {
+        streamShellReady = true;
+        if (bufferedPatch) {
+          var p = bufferedPatch;
+          bufferedPatch = null;
+          sendPatchToFrame(p.css, p.bodyHtml);
+        }
+        postToParent({ type: "stream-shell-ready" });
+      } else if (e.data.type === "scroll") {
+        postToParent({
+          type: "scroll",
+          progress: typeof e.data.progress === "number" ? e.data.progress : 0,
+          scrollY: typeof e.data.scrollY === "number" ? e.data.scrollY : 0
+        });
+      }
     }
   });
 

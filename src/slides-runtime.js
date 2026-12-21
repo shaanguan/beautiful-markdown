@@ -17,6 +17,11 @@
   var DELIM_RE = /^[ \t]*===[ \t]*(?:DECK|SLIDE[ \t]+\d+)[ \t]*===[ \t]*$/im;
   var SLIDE_DELIM_GLOBAL_RE = /^[ \t]*===[ \t]*SLIDE[ \t]+\d+[ \t]*===[ \t]*$/gim;
   var SPLIT_DELIM_RE = /^[ \t]*===[ \t]*(DECK|SLIDE[ \t]+\d+)[ \t]*===[ \t]*$/gim;
+  var DesignPrimitives = root.BaselineDesignPrimitives || null;
+
+  function getDesignPrimitives() {
+    return DesignPrimitives || root.BaselineDesignPrimitives || null;
+  }
 
   function safeInlineScript(code) {
     return String(code || "").replace(/<\/(script)/gi, "<\\/$1");
@@ -242,6 +247,121 @@
         title: extractHeadingTitle(text) || "Slide 1",
         isFullDoc: singleIsFull
       }]
+    };
+  }
+
+  function parseStreamingSlidesDeck(raw, isFinal) {
+    var text = stripFences(raw);
+    if (!text) {
+      return {
+        deckHead: "",
+        deckHeadComplete: !!isFinal,
+        title: "AI Slides",
+        slides: [],
+        readySlides: [],
+        totalDetected: 0,
+        hasActiveStreamingSlide: false
+      };
+    }
+
+    var firstDelim = text.search(DELIM_RE);
+    if (firstDelim >= 0) {
+      var trimmed = text.slice(firstDelim);
+      var deckHead = "";
+      var hasDeckBlock = false;
+      var slideBlocks = [];
+      var m;
+      SPLIT_DELIM_RE.lastIndex = 0;
+      var matches = [];
+      while ((m = SPLIT_DELIM_RE.exec(trimmed)) !== null) {
+        matches.push({
+          label: m[1].toUpperCase(),
+          start: m.index,
+          contentStart: SPLIT_DELIM_RE.lastIndex
+        });
+      }
+      for (var i = 0; i < matches.length; i++) {
+        var cur = matches[i];
+        var contentEnd = i + 1 < matches.length ? matches[i + 1].start : trimmed.length;
+        var body = trimmed.slice(cur.contentStart, contentEnd).trim();
+        body = body.replace(/\r?\n```[ \t]*$/, "").trim();
+        if (cur.label === "DECK") {
+          hasDeckBlock = true;
+          deckHead += (deckHead ? "\n" : "") + body;
+        } else {
+          slideBlocks.push({ label: cur.label, body: body });
+        }
+      }
+
+      var deckHeadComplete = !hasDeckBlock || slideBlocks.length > 0 || !!isFinal;
+      var slides = [];
+      for (var j = 0; j < slideBlocks.length; j++) {
+        var sb = slideBlocks[j];
+        var isLastBlock = j === slideBlocks.length - 1;
+        var complete = !isLastBlock || !!isFinal;
+        if (!sb.body && !complete) continue;
+        if (!sb.body && complete) continue;
+        var isFullDoc = /^\s*(?:<!doctype\b|<html\b)/i.test(sb.body);
+        slides.push({
+          index: slides.length,
+          raw: sb.body,
+          html: sb.body,
+          notes: extractNotes(sb.body),
+          title: extractHeadingTitle(sb.body) || ("Slide " + (slides.length + 1)),
+          isFullDoc: isFullDoc,
+          complete: complete
+        });
+      }
+
+      var readySlides = slides.filter(function (s) { return s.complete; });
+      var totalDetected = slideBlocks.length;
+      var hasActiveStreamingSlide = !isFinal && slideBlocks.length > 0;
+      var deckTitle = extractDocTitle(deckHead, readySlides[0] ? readySlides[0].html : (slides[0] ? slides[0].html : ""));
+      return {
+        deckHead: deckHead,
+        deckHeadComplete: deckHeadComplete,
+        title: deckTitle,
+        slides: slides,
+        readySlides: readySlides,
+        totalDetected: totalDetected,
+        hasActiveStreamingSlide: hasActiveStreamingSlide
+      };
+    }
+
+    // Fallback: model emitted <section class="slide">...</section> without delimiters
+    var sections = extractBalancedSections(text);
+    if (sections.length > 0) {
+      var head = extractHeadInner(text);
+      var parsedSlides = sections.map(function (sec, idx) {
+        return {
+          index: idx,
+          raw: sec,
+          html: sec,
+          notes: extractNotes(sec),
+          title: extractHeadingTitle(sec) || ("Slide " + (idx + 1)),
+          isFullDoc: false,
+          complete: true
+        };
+      });
+      return {
+        deckHead: head,
+        deckHeadComplete: true,
+        title: extractDocTitle(head, parsedSlides[0].html),
+        slides: parsedSlides,
+        readySlides: parsedSlides,
+        totalDetected: parsedSlides.length,
+        hasActiveStreamingSlide: !isFinal
+      };
+    }
+
+    return {
+      deckHead: "",
+      deckHeadComplete: !!isFinal,
+      title: "AI Slides",
+      slides: [],
+      readySlides: [],
+      totalDetected: 0,
+      hasActiveStreamingSlide: !isFinal
     };
   }
 
@@ -538,13 +658,23 @@
     var mode = opts.mode === "extension" ? "extension" : "standalone";
     var printMode = !!opts.printMode;
     var isFullDoc = !!(slide && slide.isFullDoc) || /^\s*(?:<!doctype\b|<html\b)/i.test(rawHtml);
+    var dp = getDesignPrimitives();
 
     rawHtml = rewriteFontPaths(rawHtml, fontBaseUrl);
     deckHead = rewriteFontPaths(deckHead, fontBaseUrl);
+    if (mode === "extension" && dp && typeof dp.sanitizeGeneratedHtmlForSandbox === "function") {
+      rawHtml = dp.sanitizeGeneratedHtmlForSandbox(rawHtml);
+      deckHead = dp.sanitizeGeneratedHtmlForSandbox(deckHead);
+    }
 
     var tools = detectSlideTools(rawHtml, deckHead);
     var isDark = isDarkPalette(deckHead, rawHtml);
     var baseCss = buildBaseStageCss(fontBaseUrl, printMode);
+    var primitivesCss = dp ? dp.buildDesignPrimitivesCss(opts.theme, { scope: "slides" }) : "";
+    var cspMetaTag = (mode === "extension" && dp) ? dp.buildInnerSandboxCspMeta() : "";
+    var primitivesTag = primitivesCss
+      ? '<style id="bm-design-primitives">\n' + safeInlineStyle(primitivesCss) + "\n</style>\n"
+      : "";
     var toolkits = buildToolkitsMarkup(tools, {
       mode: mode,
       vendorAssets: opts.vendorAssets,
@@ -555,8 +685,21 @@
 
     if (isFullDoc) {
       var doc = rawHtml;
-      var headInjection = '<style id="bm-base-stage">\n' + safeInlineStyle(baseCss) + "\n</style>\n" + toolkits + "\n";
+      var headInjection = '<style id="bm-base-stage">\n' + safeInlineStyle(baseCss) + "\n</style>\n" + primitivesTag + toolkits + "\n";
       if (/<head\b[^>]*>/i.test(doc)) {
+        if (cspMetaTag) {
+          var headOpen = doc.match(/<head\b[^>]*>/i);
+          if (headOpen) {
+            var afterHeadOpen = headOpen.index + headOpen[0].length;
+            var charsetInDoc = doc.slice(afterHeadOpen).match(/^\s*<meta\b[^>]*charset[^>]*>/i);
+            if (charsetInDoc) {
+              var insPos = afterHeadOpen + charsetInDoc[0].length;
+              doc = doc.slice(0, insPos) + "\n" + cspMetaTag + doc.slice(insPos);
+            } else {
+              doc = doc.slice(0, afterHeadOpen) + "\n" + cspMetaTag + doc.slice(afterHeadOpen);
+            }
+          }
+        }
         var scriptInHead = doc.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
         if (scriptInHead && /<script\b/i.test(scriptInHead[1])) {
           doc = doc.replace(/(<head\b[^>]*>[\s\S]*?)(<script\b)/i, "$1" + headInjection + "$2");
@@ -564,7 +707,7 @@
           doc = doc.replace(/<\/head>/i, headInjection + "</head>");
         }
       } else {
-        doc = "<head>" + headInjection + "</head>" + doc;
+        doc = "<head>" + (cspMetaTag ? cspMetaTag + "\n" : "") + headInjection + "</head>" + doc;
       }
       if (/<\/body>/i.test(doc)) {
         doc = doc.replace(/<\/body>/i, glue + "\n</body>");
@@ -578,9 +721,11 @@
     return "<!DOCTYPE html>\n" +
       '<html lang="zh-CN">\n<head>\n' +
       '<meta charset="UTF-8"/>\n' +
+      (cspMetaTag ? cspMetaTag + "\n" : "") +
       '<meta name="viewport" content="width=1280,initial-scale=1"/>\n' +
       "<title>" + title + "</title>\n" +
       '<style id="bm-base-stage">\n' + safeInlineStyle(baseCss) + "\n</style>\n" +
+      primitivesTag +
       (deckHead ? deckHead + "\n" : "") +
       (toolkits ? toolkits + "\n" : "") +
       "</head>\n<body>\n" +
@@ -589,10 +734,12 @@
       "</body>\n</html>";
   }
 
-  function buildStandalonePlayerHtml(raw, titleOverride) {
+  function buildStandalonePlayerHtml(raw, titleOverride, theme) {
     var deck = parseSlidesDeck(raw);
     var deckTitle = String(titleOverride || deck.title || "AI Slides").trim() || "AI Slides";
     var baseCss = safeInlineStyle(buildBaseStageCss("", false));
+    var dp = getDesignPrimitives();
+    var primitivesCss = dp ? safeInlineStyle(dp.buildDesignPrimitivesCss(theme, { scope: "slides" })) : "";
     var glueDark = buildRuntimeGlueScript(false, true);
     var glueLight = buildRuntimeGlueScript(false, false);
     var hasDark = false;
@@ -613,6 +760,7 @@
             vendorAssets: null,
             mode: "standalone",
             printMode: false,
+            theme: theme,
             slideIndex: idx,
             totalSlides: deck.slides.length
           })
@@ -640,6 +788,7 @@
       title: deckTitle,
       deckHead: deck.deckHead || "",
       baseCss: baseCss,
+      primitivesCss: primitivesCss,
       glueDark: hasDark ? glueDark : "",
       glueLight: hasLight ? glueLight : "",
       slides: compiled
@@ -751,7 +900,7 @@
       "  var tk=s.toolkits||'';\n" +
       "  if(pm&&tk)tk=tk.replace(/(chart\\.umd\\.min\\.js\"[^>]*><\\/script>)/i,'$1<script>if(window.Chart){window.Chart.defaults.animation=false;}<\\/script>');\n" +
       "  var p=pm?'<script>window.__BM_PRINT_MODE__=true;<\\/script><style>*,*::before,*::after{animation-duration:0.001ms!important;animation-delay:0ms!important;transition-duration:0.001ms!important;}<\\/style>':'';\n" +
-      "  return '<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\"/><meta name=\"viewport\" content=\"width=1280,initial-scale=1\"/><title>'+escT(s.title)+'</title>'+p+'<style id=\"bm-base-stage\">'+DECK.baseCss+'</style>'+(DECK.deckHead||'')+tk+'</head><body>'+(s.body||'')+(s.isDark?DECK.glueDark:DECK.glueLight)+'</body></html>';\n" +
+      "  return '<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\"/><meta name=\"viewport\" content=\"width=1280,initial-scale=1\"/><title>'+escT(s.title)+'</title>'+p+'<style id=\"bm-base-stage\">'+DECK.baseCss+'</style>'+(DECK.primitivesCss?'<style id=\"bm-design-primitives\">'+DECK.primitivesCss+'</style>':'')+(DECK.deckHead||'')+tk+'</head><body>'+(s.body||'')+(s.isDark?DECK.glueDark:DECK.glueLight)+'</body></html>';\n" +
       "}\n" +
       "function fit(){\n" +
       "  var r=wrap.getBoundingClientRect();if(!r.width||!r.height)return;\n" +
@@ -886,6 +1035,7 @@
     looksLikeSlides: looksLikeSlides,
     countStreamedSlides: countStreamedSlides,
     parseSlidesDeck: parseSlidesDeck,
+    parseStreamingSlidesDeck: parseStreamingSlidesDeck,
     detectSlideTools: detectSlideTools,
     isDarkPalette: isDarkPalette,
     compileSlideDocument: compileSlideDocument,

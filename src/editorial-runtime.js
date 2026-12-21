@@ -16,6 +16,11 @@
 
   var STANDALONE_MARKER = "<!-- BM_STANDALONE_EDITORIAL -->";
   var STANDALONE_MARKER_RE = /<!--\s*BM_STANDALONE_EDITORIAL\s*-->/;
+  var DesignPrimitives = root.BaselineDesignPrimitives || null;
+
+  function getDesignPrimitives() {
+    return DesignPrimitives || root.BaselineDesignPrimitives || null;
+  }
 
   function safeInlineScript(code) {
     return String(code || "").replace(/<\/(script)/gi, "<\\/$1");
@@ -253,9 +258,11 @@
     return parts.join("\n");
   }
 
-  function buildRuntimeGlueScript(isDarkHint) {
+  function buildRuntimeGlueScript(isDarkHint, restoreScrollY) {
+    var scrollTarget = Number(restoreScrollY) > 0 ? Math.round(Number(restoreScrollY)) : 0;
     var code = "(function(){\n" +
       "var DARK_HINT=" + (isDarkHint ? "true" : "false") + ";\n" +
+      "var RESTORE_SCROLL_Y=" + scrollTarget + ";\n" +
       "function parseLum(c){\n" +
       "  if(!c)return null;\n" +
       "  var m=String(c).match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([0-9.]+))?\\)/i);\n" +
@@ -292,6 +299,9 @@
       "      if(typeof window.mermaid.run==='function'){var p=window.mermaid.run({querySelector:'.mermaid:not([data-processed])'});if(p&&typeof p.catch==='function'){p.catch(function(err){console.warn('[Editorial] mermaid:',err);});}}" +
       "    }" +
       "  }}catch(e){console.warn('[Editorial] mermaid:',e);}\n" +
+      "  if(RESTORE_SCROLL_Y>0){\n" +
+      "    requestAnimationFrame(function(){requestAnimationFrame(function(){try{window.scrollTo({top:RESTORE_SCROLL_Y,behavior:'instant'});}catch(_){try{window.scrollTo(0,RESTORE_SCROLL_Y);}catch(__){}}});});\n" +
+      "  }\n" +
       "}\n" +
       "if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',initTools,{once:true});}else{initTools();}\n" +
       "window.addEventListener('message',function(e){\n" +
@@ -305,9 +315,10 @@
       "  if(now-lastScroll<80)return;\n" +
       "  lastScroll=now;\n" +
       "  var el=document.documentElement;\n" +
+      "  var scrollY=window.scrollY||el.scrollTop||0;\n" +
       "  var max=(el.scrollHeight||0)-(window.innerHeight||0);\n" +
-      "  var progress=max>0?Math.max(0,Math.min(1,(window.scrollY||el.scrollTop||0)/max)):0;\n" +
-      "  try{window.parent.postMessage({__bmEditorial:true,type:'scroll',progress:progress},'*');}catch(_){}\n" +
+      "  var progress=max>0?Math.max(0,Math.min(1,scrollY/max)):0;\n" +
+      "  try{window.parent.postMessage({__bmEditorial:true,type:'scroll',progress:progress,scrollY:scrollY},'*');}catch(_){}\n" +
       "}\n" +
       "window.addEventListener('scroll',reportScroll,{passive:true});\n" +
       "window.addEventListener('resize',reportScroll,{passive:true});\n" +
@@ -321,10 +332,15 @@
     return String(html || "").replace(/\.\.\/fonts\//g, base);
   }
 
-  function injectIntoHead(doc, baseStyleTag, toolkitsMarkup) {
+  function injectIntoHead(doc, cspMetaTag, baseStyleTag, primitivesStyleTag, toolkitsMarkup) {
+    var stylesBlock = (baseStyleTag ? baseStyleTag + "\n" : "") + (primitivesStyleTag ? primitivesStyleTag + "\n" : "");
     var headMatch = doc.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
     if (!headMatch) {
-      var headBlock = "<head>\n" + baseStyleTag + "\n" + (toolkitsMarkup ? toolkitsMarkup + "\n" : "") + "</head>\n";
+      var headBlock = "<head>\n" +
+        (cspMetaTag ? cspMetaTag + "\n" : "") +
+        stylesBlock +
+        (toolkitsMarkup ? toolkitsMarkup + "\n" : "") +
+        "</head>\n";
       if (/<html\b[^>]*>/i.test(doc)) {
         return doc.replace(/(<html\b[^>]*>)/i, "$1\n" + headBlock);
       }
@@ -335,12 +351,23 @@
     var headCloseStart = headMatch.index + headMatch[0].length - "</head>".length;
     var headInner = doc.slice(headOpenEnd, headCloseStart);
 
-    // Place base CSS before existing <style>/<link> so bespoke document styles win.
+    // Put CSP meta at the very top of <head> so it applies before subsequent links/styles.
+    if (cspMetaTag) {
+      var charsetMatch = headInner.match(/<meta\b[^>]*charset[^>]*>/i);
+      if (charsetMatch) {
+        var ins = charsetMatch.index + charsetMatch[0].length;
+        headInner = headInner.slice(0, ins) + "\n" + cspMetaTag + headInner.slice(ins);
+      } else {
+        headInner = cspMetaTag + "\n" + headInner;
+      }
+    }
+
+    // Place base + primitives CSS before existing <style>/<link> so bespoke document styles win.
     var firstStyleOrLink = headInner.search(/<(?:style|link)\b/i);
     if (firstStyleOrLink >= 0) {
-      headInner = headInner.slice(0, firstStyleOrLink) + baseStyleTag + "\n" + headInner.slice(firstStyleOrLink);
+      headInner = headInner.slice(0, firstStyleOrLink) + stylesBlock + headInner.slice(firstStyleOrLink);
     } else {
-      headInner = baseStyleTag + "\n" + headInner;
+      headInner = stylesBlock + headInner;
     }
 
     // Place vendor libraries before any inline <script> inside <head>.
@@ -356,11 +383,177 @@
     return doc.slice(0, headOpenEnd) + headInner + doc.slice(headCloseStart);
   }
 
+  function extractStreamingSnapshot(partialHtml, fallbackTitle) {
+    var text = String(partialHtml || "").replace(/^\uFEFF/, "");
+    // Strip leading markdown fence if model started with ```html
+    text = text.replace(/^[ \t]*```(?:html|htm|xml)?[ \t]*\r?\n/i, "");
+    text = text.replace(/\r?\n```[ \t]*$/, "");
+
+    var dp = getDesignPrimitives();
+    var cssParts = [];
+    var styleRe = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+    var sm;
+    while ((sm = styleRe.exec(text)) !== null) {
+      var chunkCss = safeInlineStyle(sm[1]);
+      if (dp && typeof dp.stripDisallowedCssImports === "function") {
+        chunkCss = dp.stripDisallowedCssImports(chunkCss);
+      }
+      if (chunkCss.trim()) cssParts.push(chunkCss);
+    }
+    var css = cssParts.join("\n");
+
+    // Extract partial body content cleanly without showing raw <head>/<style> text.
+    var bodyContent = "";
+    var bodyOpen = text.match(/<body\b[^>]*>/i);
+    if (bodyOpen) {
+      bodyContent = text.slice(bodyOpen.index + bodyOpen[0].length);
+    } else {
+      var headCloseIdx = text.search(/<\/head>/i);
+      if (headCloseIdx >= 0) {
+        bodyContent = text.slice(headCloseIdx + "</head>".length);
+      } else if (!/^\s*(?:<!doctype\b|<html\b|<head\b)/i.test(text) && text.search(/<head\b/i) < 0) {
+        bodyContent = text;
+      } else {
+        bodyContent = "";
+      }
+    }
+
+    // Strip closing document tags
+    bodyContent = bodyContent.replace(/<\/(?:body|html)\s*>[\s\S]*$/i, "");
+    // Strip complete and unclosed <script> tags so streaming never executes partial JS
+    bodyContent = bodyContent.replace(/<script\b[\s\S]*?(?:<\/script\s*>|$)/gi, "");
+    // Strip complete and unclosed <style> tags inside body
+    bodyContent = bodyContent.replace(/<style\b[\s\S]*?(?:<\/style\s*>|$)/gi, "");
+    // Strip unsafe tags (<meta>, <base>, <link>)
+    bodyContent = bodyContent.replace(/<meta\b[^>]*>/gi, "");
+    bodyContent = bodyContent.replace(/<base\b[^>]*>/gi, "");
+    bodyContent = bodyContent.replace(/<link\b[^>]*>/gi, "");
+    // Strip incomplete trailing HTML tag (e.g. `<div class="kpi` mid-chunk)
+    bodyContent = bodyContent.replace(/<[a-zA-Z!/?][^>]*$/, "");
+    // Clean dangling empty fence
+    bodyContent = bodyContent.replace(/```[ \t]*$/, "").trim();
+
+    var title = extractEditorialTitle(text, fallbackTitle || "AI Report");
+    var isDark = isDarkDocument(css + "\n" + text.slice(0, 1200));
+    return {
+      hasContent: bodyContent.length > 0,
+      title: title,
+      css: css,
+      bodyHtml: bodyContent,
+      isDark: isDark
+    };
+  }
+
+  function buildStreamingShellDocument(options) {
+    var opts = options || {};
+    var dp = getDesignPrimitives();
+    var isWidget = !!opts.isWidget;
+    var editorialType = opts.editorialType === "dashboard" ? "dashboard" : "report";
+    var fontBaseUrl = opts.fontBaseUrl || "";
+    var title = escapeHtml(opts.title || (isWidget ? "AI Visualizer" : (editorialType === "dashboard" ? "AI Dashboard" : "AI Report")));
+    var cspMeta = dp ? dp.buildInnerSandboxCspMeta() : "";
+    var baseCss = isWidget
+      ? (buildFontFaceCss(fontBaseUrl) +
+          "*,*::before,*::after{box-sizing:border-box;}\n" +
+          "html,body{margin:0;padding:0;background:var(--bm-bg,#fff);color:var(--bm-ink,#18181b);font-family:var(--bm-font-sans,system-ui,sans-serif);}\n" +
+          "#bm-stream-root{padding:18px;}\n")
+      : buildBaseCss(fontBaseUrl, editorialType);
+    var primitivesCss = dp ? dp.buildDesignPrimitivesCss(opts.theme, { scope: isWidget ? "widget" : "editorial" }) : "";
+    var streamHelperCss =
+      "[data-bm-streaming='1'] canvas,[data-bm-streaming='1'] .mermaid{min-height:140px;border-radius:10px;border:1px dashed var(--bm-border-strong,rgba(128,128,128,0.35));background:linear-gradient(90deg,rgba(128,128,128,0.06) 25%,rgba(128,128,128,0.13) 50%,rgba(128,128,128,0.06) 75%);background-size:200% 100%;animation:bm-shimmer 1.6s ease-in-out infinite;}\n" +
+      "@keyframes bm-shimmer{0%{background-position:200% 0;}100%{background-position:-200% 0;}}\n";
+    var idiomorphJs = safeInlineScript(opts.idiomorphJs || "");
+    var patchScript =
+      "(function(){\n" +
+      "  var IS_WIDGET=" + (isWidget ? "true" : "false") + ";\n" +
+      "  var styleEl=document.getElementById('bm-stream-style');\n" +
+      "  var rootEl=document.getElementById('bm-stream-root');\n" +
+      "  var lastCss='';\n" +
+      "  var touched=new WeakSet();\n" +
+      "  if(rootEl){\n" +
+      "    rootEl.addEventListener('input',function(e){if(e.target)touched.add(e.target);},true);\n" +
+      "    rootEl.addEventListener('change',function(e){if(e.target)touched.add(e.target);},true);\n" +
+      "  }\n" +
+      "  var morphOpts={\n" +
+      "    morphStyle:'innerHTML',\n" +
+      "    callbacks:{\n" +
+      "      beforeAttributeUpdated:function(attr,node){\n" +
+      "        if(node&&touched.has(node)&&(attr==='value'||attr==='checked'||attr==='selected'))return false;\n" +
+      "      },\n" +
+      "      beforeNodeMorphed:function(oldNode,newNode){\n" +
+      "        if(oldNode&&touched.has(oldNode)&&(oldNode.tagName==='INPUT'||oldNode.tagName==='TEXTAREA'||oldNode.tagName==='SELECT')){\n" +
+      "          if(newNode&&newNode.tagName===oldNode.tagName){\n" +
+      "            newNode.value=oldNode.value;\n" +
+      "            if(oldNode.type==='checkbox'||oldNode.type==='radio')newNode.checked=oldNode.checked;\n" +
+      "          }\n" +
+      "        }\n" +
+      "        return true;\n" +
+      "      }\n" +
+      "    }\n" +
+      "  };\n" +
+      "  function postHeight(){\n" +
+      "    if(!IS_WIDGET)return;\n" +
+      "    var h=Math.max(120,Math.ceil(document.documentElement.scrollHeight||document.body.scrollHeight||0));\n" +
+      "    try{window.parent.postMessage({__bmWidgetInner:true,type:'resize',height:h},'*');}catch(_){}\n" +
+      "  }\n" +
+      "  function applyPatch(css,bodyHtml){\n" +
+      "    if(typeof css==='string'&&css!==lastCss&&styleEl){lastCss=css;styleEl.textContent=css;}\n" +
+      "    if(typeof bodyHtml==='string'&&rootEl){\n" +
+      "      try{\n" +
+      "        if(window.Idiomorph&&typeof window.Idiomorph.morph==='function'){\n" +
+      "          window.Idiomorph.morph(rootEl,bodyHtml,morphOpts);\n" +
+      "        }else{rootEl.innerHTML=bodyHtml;}\n" +
+      "      }catch(_){rootEl.innerHTML=bodyHtml;}\n" +
+      "    }\n" +
+      "    if(IS_WIDGET)requestAnimationFrame(postHeight);\n" +
+      "  }\n" +
+      "  window.addEventListener('message',function(e){\n" +
+      "    if(e.source!==window.parent||!e.data||e.data.__bmStreamCmd!=='patch')return;\n" +
+      "    applyPatch(e.data.css,e.data.bodyHtml);\n" +
+      "  });\n" +
+      "  if(!IS_WIDGET){\n" +
+      "    var lastScroll=0;\n" +
+      "    function reportScroll(){\n" +
+      "      var now=Date.now();if(now-lastScroll<80)return;lastScroll=now;\n" +
+      "      var el=document.documentElement;\n" +
+      "      var scrollY=window.scrollY||el.scrollTop||0;\n" +
+      "      var max=(el.scrollHeight||0)-(window.innerHeight||0);\n" +
+      "      var progress=max>0?Math.max(0,Math.min(1,scrollY/max)):0;\n" +
+      "      try{window.parent.postMessage({__bmEditorial:true,type:'scroll',progress:progress,scrollY:scrollY},'*');}catch(_){}\n" +
+      "    }\n" +
+      "    window.addEventListener('scroll',reportScroll,{passive:true});\n" +
+      "    window.addEventListener('resize',reportScroll,{passive:true});\n" +
+      "  }else if(typeof ResizeObserver!=='undefined'&&rootEl){\n" +
+      "    new ResizeObserver(postHeight).observe(rootEl);\n" +
+      "  }\n" +
+      "  try{\n" +
+      "    window.parent.postMessage(IS_WIDGET?{__bmWidgetInner:true,type:'stream-shell-ready'}:{__bmEditorial:true,type:'stream-shell-ready'},'*');\n" +
+      "  }catch(_){}\n" +
+      "})();";
+
+    return "<!DOCTYPE html>\n" +
+      '<html lang="zh-CN">\n<head>\n' +
+      '<meta charset="UTF-8"/>\n' +
+      (cspMeta ? cspMeta + "\n" : "") +
+      '<meta name="viewport" content="width=device-width,initial-scale=1"/>\n' +
+      "<title>" + title + "</title>\n" +
+      '<style id="bm-editorial-base">\n' + safeInlineStyle(baseCss) + "\n</style>\n" +
+      (primitivesCss ? '<style id="bm-design-primitives">\n' + safeInlineStyle(primitivesCss) + "\n</style>\n" : "") +
+      '<style id="bm-stream-helper">\n' + streamHelperCss + "</style>\n" +
+      '<style id="bm-stream-style"></style>\n' +
+      "</head>\n<body>\n" +
+      '<div id="bm-stream-root" data-bm-streaming="1"></div>\n' +
+      (idiomorphJs ? "<script>\n" + idiomorphJs + "\n</script>\n" : "") +
+      "<script>\n" + safeInlineScript(patchScript) + "\n</script>\n" +
+      "</body>\n</html>";
+  }
+
   function compileEditorialDocument(options) {
     var opts = options || {};
     var mode = opts.mode === "extension" ? "extension" : "standalone";
     var editorialType = opts.editorialType === "dashboard" ? "dashboard" : "report";
     var rawInput = String(opts.rawHtml || "");
+    var dp = getDesignPrimitives();
 
     if (mode === "standalone" && STANDALONE_MARKER_RE.test(rawInput)) {
       return rawInput;
@@ -371,23 +564,31 @@
 
     var fontBaseUrl = opts.fontBaseUrl || "";
     cleaned = rewriteFontPaths(cleaned, fontBaseUrl);
+    if (mode === "extension" && dp && typeof dp.sanitizeGeneratedHtmlForSandbox === "function") {
+      cleaned = dp.sanitizeGeneratedHtmlForSandbox(cleaned);
+    }
 
     var fallbackTitle = editorialType === "dashboard" ? "AI Dashboard" : "AI Report";
     var docTitle = String(opts.title || extractEditorialTitle(cleaned, fallbackTitle)).trim() || fallbackTitle;
     var isFullDoc = /^\s*(?:<!doctype\b|<html\b)/i.test(cleaned);
     var tools = detectEditorialTools(cleaned);
     var isDark = isDarkDocument(cleaned);
+    var cspMetaTag = (mode === "extension" && dp) ? dp.buildInnerSandboxCspMeta() : "";
     var baseStyleTag = '<style id="bm-editorial-base">\n' + safeInlineStyle(buildBaseCss(fontBaseUrl, editorialType)) + "\n</style>";
+    var primitivesCss = dp ? dp.buildDesignPrimitivesCss(opts.theme, { scope: editorialType }) : "";
+    var primitivesStyleTag = primitivesCss
+      ? '<style id="bm-design-primitives">\n' + safeInlineStyle(primitivesCss) + "\n</style>"
+      : "";
     var toolkitsMarkup = buildToolkitsMarkup(tools, {
       mode: mode,
       vendorAssets: opts.vendorAssets,
       isDark: isDark
     });
-    var glue = buildRuntimeGlueScript(isDark);
+    var glue = buildRuntimeGlueScript(isDark, mode === "extension" ? opts.restoreScrollY : 0);
 
     var doc;
     if (isFullDoc) {
-      doc = injectIntoHead(cleaned, baseStyleTag, toolkitsMarkup);
+      doc = injectIntoHead(cleaned, cspMetaTag, baseStyleTag, primitivesStyleTag, toolkitsMarkup);
       if (!/<body\b/i.test(doc)) {
         doc += "\n" + glue;
       } else if (/<\/body>/i.test(doc)) {
@@ -403,9 +604,11 @@
       doc = "<!DOCTYPE html>\n" +
         '<html lang="zh-CN">\n<head>\n' +
         '<meta charset="UTF-8"/>\n' +
+        (cspMetaTag ? cspMetaTag + "\n" : "") +
         '<meta name="viewport" content="width=device-width,initial-scale=1"/>\n' +
         "<title>" + escapeHtml(docTitle) + "</title>\n" +
         baseStyleTag + "\n" +
+        (primitivesStyleTag ? primitivesStyleTag + "\n" : "") +
         (toolkitsMarkup ? toolkitsMarkup + "\n" : "") +
         "</head>\n<body>\n" +
         cleaned + "\n" +
@@ -426,6 +629,8 @@
     extractEditorialTitle: extractEditorialTitle,
     detectEditorialTools: detectEditorialTools,
     isDarkDocument: isDarkDocument,
+    extractStreamingSnapshot: extractStreamingSnapshot,
+    buildStreamingShellDocument: buildStreamingShellDocument,
     compileEditorialDocument: compileEditorialDocument
   };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof self !== "undefined" ? self : this));

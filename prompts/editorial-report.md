@@ -56,6 +56,11 @@ The runtime **automatically detects and injects** these offline-bundled librarie
 - **Highlight.js (Code)** — Use `<pre><code class="language-...">...</code></pre>` inside a refined container frame. Auto-highlighted matching light/dark theme.
 - **Custom Inline SVG** — Craft clean vector diagrams, timelines, or editorial masthead marks using exact theme tokens when bespoke art fits best.
 
+### Optional Pre-Injected Design Primitives & Streaming Order
+- The runtime pre-injects theme-synced CSS variables (`--bm-bg`, `--bm-surface`, `--bm-surface-2`, `--bm-ink`, `--bm-muted`, `--bm-border`, `--bm-accent`, `--bm-good`, `--bm-warn`, `--bm-bad`, `--bm-radius`, `--bm-font-sans`, `--bm-font-serif`, `--bm-font-mono`) and zero-config `.bm-*` semantic classes (`.bm-card`, `.bm-panel`, `.bm-callout`, `.bm-grid-2`, `.bm-grid-3`, `.bm-split`, `.bm-kpi`, `.bm-table-wrap`, `.bm-table`, `.bm-badge`, `.bm-controls`, `.bm-field`, `.bm-slider`, `.bm-tabs`, `.bm-tab`, `.bm-chip`, `.bm-progress`) **before** your own `<style>`.
+- Feel free to use them to cut CSS boilerplate and harmonize with the reader's active preset, OR override freely whenever a bespoke editorial look warrants it.
+- **Streaming-Friendly Order**: Always emit `<style>` inside `<head>` first → clean semantic HTML chapters in `<body>` → one defensive `<script>` IIFE at the very end of `<body>`, so readers see formatted sections live while generation streams.
+
 ---
 
 ## 4. Delivery & Engineering Safety

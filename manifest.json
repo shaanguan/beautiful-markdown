@@ -64,6 +64,7 @@
         "vendor/purify.min.js",
         "src/preset-map.js",
         "src/paper-texture.js",
+        "src/design-primitives.js",
         "src/baseline-shared.js",
         "src/baseline-surface.js",
         "src/obsidian-syntax.js",
@@ -71,6 +72,7 @@
         "src/toc.js",
         "src/translator-core.js",
         "src/translator-client.js",
+        "src/inline-visualizer.js",
         "src/selection-menu.js",
         "src/theme-switcher.js",
         "src/content.js"
@@ -100,11 +102,11 @@
     }
   ],
   "sandbox": {
-    "pages": ["slides-sandbox.html", "editorial-sandbox.html"]
+    "pages": ["slides-sandbox.html", "editorial-sandbox.html", "widget-sandbox.html"]
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self';",
-    "sandbox": "sandbox allow-scripts allow-modals; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; object-src 'none'; connect-src 'none'; base-uri 'none';"
+    "sandbox": "sandbox allow-scripts allow-modals; default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline' blob: https://fonts.googleapis.com; font-src 'self' data: blob: chrome-extension: https://fonts.gstatic.com; img-src 'self' data: blob:; frame-src 'self' blob: data:; child-src 'self' blob: data:; connect-src 'none'; media-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none';"
   },
   "web_accessible_resources": [
     {
@@ -115,7 +117,8 @@
         "presets/*.json",
         "prompts/*.md",
         "fonts/*",
-        "icons/material/*.svg"
+        "icons/material/*.svg",
+        "widget-sandbox.html"
       ],
       "matches": ["<all_urls>"]
     }

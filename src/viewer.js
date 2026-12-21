@@ -1302,18 +1302,25 @@
             chrome.storage.session.set(cacheObj);
           }
 
+          var hostTheme = window.BaselineDesignPrimitives && typeof window.BaselineDesignPrimitives.captureHostTheme === "function"
+            ? window.BaselineDesignPrimitives.captureHostTheme()
+            : null;
           if (isSlides) {
-            chrome.storage.session.set({ slidesHtml: edHtml, slidesTitle: base }, function () {
+            var sPayload = { slidesHtml: edHtml, slidesTitle: base };
+            if (hostTheme) sPayload.slidesTheme = hostTheme;
+            chrome.storage.session.set(sPayload, function () {
               var spUrl = chrome.runtime.getURL("slides-player.html");
               window.open(spUrl, "_blank");
             });
           } else {
             var edType = editorialMode === "dashboard" ? "dashboard" : "report";
-            chrome.storage.session.set({
+            var ePayload = {
               editorialHtml: edHtml,
               editorialMode: edType,
               editorialTitle: base
-            });
+            };
+            if (hostTheme) ePayload.editorialTheme = hostTheme;
+            chrome.storage.session.set(ePayload);
             var edUrl = chrome.runtime.getURL("editorial.html");
             var w2 = window.open(edUrl, "_blank");
             if (w2) {
@@ -1327,7 +1334,7 @@
                 if (e.origin !== location.origin || e.source !== w2) return;
                 if (e.data && e.data.type === "editorial-ready") {
                   cleanupEdReady();
-                  w2.postMessage({ type: "editorial-html", html: edHtml, mode: edType, title: base }, location.origin);
+                  w2.postMessage({ type: "editorial-html", html: edHtml, mode: edType, title: base, theme: hostTheme }, location.origin);
                 }
               }
               window.addEventListener("message", edReady);
@@ -1340,13 +1347,14 @@
           var dlFilename = "Beautiful Markdown/" + folder + "/" + base + ".html";
           var dlHtml = edHtml;
           if (isSlides && window.BaselineSlidesRuntime) {
-            dlHtml = window.BaselineSlidesRuntime.buildStandalonePlayerHtml(edHtml, base);
+            dlHtml = window.BaselineSlidesRuntime.buildStandalonePlayerHtml(edHtml, base, hostTheme);
           } else if (!isSlides && window.BaselineEditorialRuntime) {
             dlHtml = window.BaselineEditorialRuntime.compileEditorialDocument({
               rawHtml: edHtml,
               mode: "standalone",
               editorialType: editorialMode === "dashboard" ? "dashboard" : "report",
-              title: base
+              title: base,
+              theme: hostTheme
             });
           }
           var blob = new Blob([dlHtml], { type: "text/html;charset=utf-8" });

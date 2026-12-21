@@ -57,6 +57,9 @@
           label.textContent = baseLabel;
         }
       },
+      setStatus: function (text) {
+        if (text) label.textContent = text;
+      },
       error: function (msg) {
         spinner.style.display = "none";
         btn.style.display = "none";
@@ -1359,6 +1362,9 @@
       var isSlides = mode === "slides" || /===\s*(?:DECK|SLIDE\s+1)\s*===/i.test(html);
       var storageKey = isSlides ? "slidesHtml" : "editorialHtml";
       var page = isSlides ? "slides-player.html" : "editorial.html";
+      var hostTheme = root.BaselineDesignPrimitives && typeof root.BaselineDesignPrimitives.captureHostTheme === "function"
+        ? root.BaselineDesignPrimitives.captureHostTheme()
+        : null;
       var rawBase = (sourceName || "document").replace(/\.[^.]+$/, "");
       var base = root.BaselineShared && typeof root.BaselineShared.sanitizeFilenamePart === "function"
         ? root.BaselineShared.sanitizeFilenamePart(rawBase, "document")
@@ -1367,9 +1373,11 @@
       data[storageKey] = html;
       if (isSlides) {
         data.slidesTitle = base;
+        if (hostTheme) data.slidesTheme = hostTheme;
       } else {
         data.editorialMode = mode === "dashboard" ? "dashboard" : "report";
         data.editorialTitle = base;
+        if (hostTheme) data.editorialTheme = hostTheme;
       }
       chrome.storage.session.set(data, function () {
         chrome.runtime.sendMessage({ type: "openExtensionPage", page: page });
@@ -1383,7 +1391,8 @@
         editorialMode: mode,
         html: html,
         filename: dlFilename,
-        cacheKey: cacheKey
+        cacheKey: cacheKey,
+        theme: hostTheme
       });
     }
 
@@ -1402,32 +1411,55 @@
       }
 
       var m = mode || "slides";
+      var hostTheme = root.BaselineDesignPrimitives && typeof root.BaselineDesignPrimitives.captureHostTheme === "function"
+        ? root.BaselineDesignPrimitives.captureHostTheme()
+        : null;
+      var modeNames = { slides: "AI Slides", report: "AI Report", dashboard: "AI Dashboard" };
+      var modeLabel = modeNames[m] || "AI";
 
-      // Run AI via port, show loading on current page
+      // Run AI via port; the background opens a live streaming preview tab immediately.
       return new Promise(function (resolve) {
         var port;
         try { port = chrome.runtime.connect({ name: "editorial-direct" }); }
         catch (e) { resolve({ error: "无法连接后台服务" }); return; }
 
         var pill = createEditorialPill(function () {
+          try { port.postMessage({ type: "cancelEditorial" }); } catch (_) {}
           try { port.disconnect(); } catch (_) {}
           pill.remove();
         }, m);
 
         var settled = false;
+        var streamOpened = false;
+        var autoHideTimer = null;
         port.onMessage.addListener(function (msg) {
           if (!msg || settled) return;
-          if (msg.type === "chunk") {
+          if (msg.type === "stream-opened") {
+            streamOpened = true;
+            if (typeof pill.setStatus === "function") {
+              pill.setStatus("Streaming " + modeLabel + " in new tab…");
+            } else {
+              pill.update(0, 0);
+            }
+            if (autoHideTimer) clearTimeout(autoHideTimer);
+            autoHideTimer = setTimeout(function () {
+              if (!settled) pill.remove();
+            }, 4500);
+            return;
+          }
+          if (msg.type === "chunk" && !streamOpened) {
             pill.update(msg.tokens || 0, msg.slidesCount || 0);
           }
           if (msg.type === "done") {
             settled = true;
+            if (autoHideTimer) clearTimeout(autoHideTimer);
             pill.remove();
             try { port.disconnect(); } catch (_) {}
             return resolve();
           }
           if (msg.type === "error") {
             settled = true;
+            if (autoHideTimer) clearTimeout(autoHideTimer);
             try { port.disconnect(); } catch (_) {}
             pill.error(msg.message || "生成失败");
             return resolve();
@@ -1437,8 +1469,13 @@
         port.onDisconnect.addListener(function () {
           if (settled) return;
           settled = true;
+          if (autoHideTimer) clearTimeout(autoHideTimer);
           var err = chrome.runtime.lastError;
-          pill.error((err && err.message) || "生成中断");
+          if (streamOpened) {
+            pill.remove();
+          } else {
+            pill.error((err && err.message) || "生成中断");
+          }
           return resolve();
         });
 
@@ -1447,7 +1484,8 @@
           markdown: markdown,
           settings: translatorSettings,
           editorialMode: m,
-          sourceName: fileName || "untitled.md"
+          sourceName: fileName || "untitled.md",
+          theme: hostTheme
         });
       });
     }

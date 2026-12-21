@@ -137,10 +137,61 @@
     animation: bm-ed-spin 0.7s linear infinite;
   }
   @keyframes bm-ed-spin { to { transform: rotate(360deg); } }
+  #stream-pill {
+    position: fixed;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px 6px 14px;
+    background: rgba(18, 20, 26, 0.9);
+    border: 1px solid rgba(251, 191, 36, 0.36);
+    border-radius: 999px;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    font-size: 12.5px;
+    color: #f4f4f5;
+    z-index: 35;
+  }
+  #stream-pill[hidden] { display: none !important; }
+  .stream-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #fbbf24;
+    box-shadow: 0 0 8px rgba(251, 191, 36, 0.85);
+    animation: bm-ed-pulse 1.2s ease-in-out infinite;
+    flex-shrink: 0;
+  }
+  @keyframes bm-ed-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.8); }
+  }
+  #stream-stop {
+    border: 0;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    padding: 4px 11px;
+    border-radius: 999px;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  #stream-stop:hover { background: rgba(239, 68, 68, 0.72); }
 </style>
 </head>
 <body>
   <div id="progress-bar" hidden></div>
+  <div id="stream-pill" hidden>
+    <span class="stream-dot" aria-hidden="true"></span>
+    <span id="stream-status">Streaming…</span>
+    <button id="stream-stop" type="button">Stop</button>
+  </div>
   <iframe id="frame" src="editorial-sandbox.html" allow="fullscreen"></iframe>
   <div id="toolbar" role="toolbar" aria-label="Editorial actions" hidden>
     <span id="mode-badge">AI Report</span>
@@ -167,6 +218,7 @@
     <span>Loading preview…</span>
   </div>
   <div id="editorial-empty" hidden>This editorial preview has expired. Return to the document and generate it again.</div>
+  <script src="src/design-primitives.js"></script>
   <script src="src/editorial-runtime.js"></script>
   <script src="src/editorial-page.js"></script>
 </body>
