@@ -2939,9 +2939,9 @@ body.theme-dark .bsw-selection-menu-sub-item:active {
 .bsw-visualizer-panel {
   position: fixed;
   top: 16px;
-  right: 16px;
+  right: 72px;
   bottom: 16px;
-  width: min(540px, calc(100vw - 32px));
+  width: min(540px, calc(100vw - 96px));
   display: flex;
   flex-direction: column;
   background: var(--background-primary, #ffffff);
@@ -2958,7 +2958,7 @@ body.theme-dark .bsw-selection-menu-sub-item:active {
 }
 .bsw-visualizer-panel[hidden] { display: none !important; }
 .bsw-visualizer-panel.is-expanded {
-  width: min(920px, calc(100vw - 48px));
+  width: min(920px, calc(100vw - 96px));
 }
 body.theme-dark .bsw-visualizer-panel {
   background: var(--background-primary, #1f1f21);
@@ -3046,6 +3046,10 @@ body.theme-dark .bsw-viz-head {
   padding: 3px 9px;
   border-radius: 999px;
   cursor: pointer;
+}
+.bsw-viz-text-btn[hidden],
+.bsw-viz-icon-btn[hidden] {
+  display: none !important;
 }
 .bsw-viz-text-btn:hover { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.4); }
 .bsw-viz-icon-btn {
