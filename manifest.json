@@ -99,6 +99,13 @@
       "all_frames": false
     }
   ],
+  "sandbox": {
+    "pages": ["slides-sandbox.html"]
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self';",
+    "sandbox": "sandbox allow-scripts allow-modals; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; object-src 'none'; connect-src 'none'; base-uri 'none';"
+  },
   "web_accessible_resources": [
     {
       "resources": [

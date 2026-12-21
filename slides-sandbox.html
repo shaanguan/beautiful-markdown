@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Slides Sandbox</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #f5f5f7;
+  }
+  #stage-host {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: #000;
+    overflow: hidden;
+  }
+  #stage-host[hidden],
+  #grid-host[hidden] {
+    display: none !important;
+  }
+  .slide-frame {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+    background: #000;
+  }
+  #grid-host {
+    position: fixed;
+    inset: 0;
+    background: #0b0b0f;
+    overflow-y: auto;
+    padding: 24px;
+  }
+  #grid-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 20px;
+    max-width: 1440px;
+    margin: 0 auto;
+  }
+  .grid-card {
+    background: #141418;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    overflow: hidden;
+    cursor: pointer;
+    padding: 0;
+    text-align: left;
+    color: inherit;
+    transition: transform 0.16s ease, border-color 0.16s ease;
+  }
+  .grid-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(255, 255, 255, 0.35);
+  }
+  .grid-card.active {
+    border-color: #fbbf24;
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35);
+  }
+  .grid-thumb {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: #000;
+  }
+  .grid-thumb iframe {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1280px;
+    height: 720px;
+    border: 0;
+    transform-origin: 0 0;
+    pointer-events: none;
+    background: #000;
+  }
+  .grid-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    font-size: 12px;
+  }
+  .grid-num {
+    color: #fbbf24;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .grid-label {
+    color: rgba(255, 255, 255, 0.84);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #print-host {
+    position: fixed;
+    left: -99999px;
+    top: 0;
+    width: 1280px;
+    height: 720px;
+    overflow: hidden;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .print-page {
+    width: 1280px;
+    height: 720px;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+  }
+  .print-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+  .print-page iframe {
+    width: 1280px;
+    height: 720px;
+    border: 0;
+    display: block;
+  }
+  @page {
+    size: 1280px 720px;
+    margin: 0;
+  }
+  @media print {
+    html, body {
+      width: 1280px !important;
+      height: auto !important;
+      overflow: visible !important;
+      background: #fff !important;
+    }
+    #stage-host, #grid-host {
+      display: none !important;
+    }
+    #print-host {
+      position: static !important;
+      left: auto !important;
+      top: auto !important;
+      visibility: visible !important;
+      width: 1280px !important;
+      height: auto !important;
+      overflow: visible !important;
+      display: block !important;
+    }
+  }
+</style>
+</head>
+<body>
+  <div id="stage-host"></div>
+  <div id="grid-host" hidden><div id="grid-list"></div></div>
+  <div id="print-host"></div>
+<script>
+(function () {
+  "use strict";
+
+  var ORIGIN_RE = /^chrome-extension:\/\/[a-p]{32}$/;
+  var DESIGN_W = 1280;
+  var parentOrigin = null;
+  var activeInnerFrame = null;
+  var printing = false;
+  var gridVisible = false;
+
+  var stageHost = document.getElementById("stage-host");
+  var gridHost = document.getElementById("grid-host");
+  var gridList = document.getElementById("grid-list");
+  var printHost = document.getElementById("print-host");
+
+  function postToParent(msg) {
+    if (!parentOrigin) return;
+    var payload = Object.assign({ __bmSandbox: true }, msg);
+    try {
+      window.parent.postMessage(payload, parentOrigin);
+    } catch (_) {}
+  }
+
+  function renderSingleSlide(html) {
+    gridVisible = false;
+    gridHost.hidden = true;
+    gridList.textContent = "";
+    stageHost.hidden = false;
+
+    var nextFrame = document.createElement("iframe");
+    nextFrame.className = "slide-frame";
+    nextFrame.sandbox = "allow-scripts";
+    nextFrame.setAttribute("allow", "fullscreen");
+    nextFrame.srcdoc = String(html || "");
+
+    stageHost.textContent = "";
+    stageHost.appendChild(nextFrame);
+    activeInnerFrame = nextFrame;
+  }
+
+  function fitGridThumbs() {
+    var thumbs = gridList.querySelectorAll(".grid-thumb");
+    for (var i = 0; i < thumbs.length; i++) {
+      var w = thumbs[i].clientWidth;
+      var ifr = thumbs[i].querySelector("iframe");
+      if (w > 0 && ifr) {
+        ifr.style.transform = "scale(" + (w / DESIGN_W) + ")";
+      }
+    }
+  }
+
+  function renderGrid(slides, currentIndex) {
+    gridVisible = true;
+    stageHost.hidden = true;
+    activeInnerFrame = null;
+    gridHost.hidden = false;
+    gridList.textContent = "";
+
+    var list = Array.isArray(slides) ? slides : [];
+    for (var i = 0; i < list.length; i++) {
+      (function (idx, item) {
+        var card = document.createElement("button");
+        card.type = "button";
+        card.className = "grid-card" + (idx === currentIndex ? " active" : "");
+
+        var thumb = document.createElement("div");
+        thumb.className = "grid-thumb";
+        var ifr = document.createElement("iframe");
+        ifr.sandbox = "allow-scripts";
+        ifr.loading = "lazy";
+        ifr.srcdoc = String((item && item.html) || "");
+        thumb.appendChild(ifr);
+
+        var meta = document.createElement("div");
+        meta.className = "grid-meta";
+        var num = document.createElement("span");
+        num.className = "grid-num";
+        num.textContent = String(idx + 1);
+        var label = document.createElement("span");
+        label.className = "grid-label";
+        label.textContent = (item && item.title) || ("Slide " + (idx + 1));
+        meta.appendChild(num);
+        meta.appendChild(label);
+
+        card.appendChild(thumb);
+        card.appendChild(meta);
+        card.addEventListener("click", function () {
+          postToParent({ type: "select-slide", index: idx });
+        });
+        gridList.appendChild(card);
+      })(i, list[i]);
+    }
+    requestAnimationFrame(fitGridThumbs);
+  }
+
+  function printSlides(slides) {
+    if (printing) return;
+    var list = Array.isArray(slides) ? slides : [];
+    if (!list.length) {
+      postToParent({ type: "print-done" });
+      return;
+    }
+
+    printing = true;
+    printHost.textContent = "";
+    var pending = list.length;
+    var triggered = false;
+    var fallbackTimer = null;
+
+    function finishPrint() {
+      printHost.textContent = "";
+      printing = false;
+      window.removeEventListener("afterprint", finishPrint);
+      postToParent({ type: "print-done" });
+    }
+
+    function runPrint() {
+      if (triggered) return;
+      triggered = true;
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      setTimeout(function () {
+        window.addEventListener("afterprint", finishPrint);
+        try {
+          window.print();
+        } catch (_) {
+          finishPrint();
+          return;
+        }
+        setTimeout(function () {
+          if (printing) finishPrint();
+        }, 2500);
+      }, 650);
+    }
+
+    fallbackTimer = setTimeout(runPrint, 4000);
+
+    for (var i = 0; i < list.length; i++) {
+      var pg = document.createElement("div");
+      pg.className = "print-page";
+      var ifr = document.createElement("iframe");
+      ifr.sandbox = "allow-scripts";
+      ifr.addEventListener("load", function () {
+        pending -= 1;
+        if (pending <= 0) runPrint();
+      });
+      ifr.srcdoc = String(list[i] || "");
+      pg.appendChild(ifr);
+      printHost.appendChild(pg);
+    }
+  }
+
+  window.addEventListener("resize", function () {
+    if (gridVisible) fitGridThumbs();
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (!gridVisible) return;
+    if (e.key === "Escape" || e.key === "g" || e.key === "G") {
+      e.preventDefault();
+      postToParent({ type: "close-grid" });
+    }
+  });
+
+  window.addEventListener("message", function (e) {
+    if (e.source === window.parent) {
+      if (!ORIGIN_RE.test(e.origin)) return;
+      parentOrigin = e.origin;
+      var msg = e.data;
+      if (!msg || typeof msg !== "object") return;
+      if (msg.type === "render") {
+        renderSingleSlide(msg.html);
+      } else if (msg.type === "grid") {
+        renderGrid(msg.slides, msg.currentIndex || 0);
+      } else if (msg.type === "print") {
+        printSlides(msg.slides);
+      }
+      return;
+    }
+
+    if (
+      activeInnerFrame &&
+      e.source === activeInnerFrame.contentWindow &&
+      e.data &&
+      e.data.__bmSlide === true
+    ) {
+      postToParent({
+        type: e.data.type,
+        key: e.data.key,
+        ratioY: e.data.ratioY
+      });
+    }
+  });
+
+  try {
+    window.parent.postMessage({ __bmSandbox: true, type: "sandbox-ready" }, "*");
+  } catch (_) {}
+})();
+</script>
+</body>
+</html>

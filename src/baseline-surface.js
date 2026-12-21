@@ -41,10 +41,14 @@
     document.body.appendChild(el);
     var autoRemoveTimer = null;
     return {
-      update: function (tokens) {
-        label.textContent = tokens > 0
-          ? "Generating… " + tokens.toLocaleString() + " tokens"
-          : "Generating…";
+      update: function (tokens, slidesCount) {
+        if (slidesCount > 0) {
+          label.textContent = "Generating… " + slidesCount + " slides · " + tokens.toLocaleString() + " chars";
+        } else if (tokens > 0) {
+          label.textContent = "Generating… " + tokens.toLocaleString() + " chars";
+        } else {
+          label.textContent = "Generating…";
+        }
       },
       error: function (msg) {
         spinner.style.display = "none";
@@ -1345,24 +1349,26 @@
 
 
     function openEditorialResult(html, mode, sourceName, cacheKey) {
-      var isSlides = /=== SLIDE 1 ===/.test(html);
+      var isSlides = mode === "slides" || /===\s*(?:DECK|SLIDE\s+1)\s*===/i.test(html);
       var storageKey = isSlides ? "slidesHtml" : "editorialHtml";
       var page = isSlides ? "slides-player.html" : "editorial.html";
+      var rawBase = (sourceName || "document").replace(/\.[^.]+$/, "");
+      var base = root.BaselineShared && typeof root.BaselineShared.sanitizeFilenamePart === "function"
+        ? root.BaselineShared.sanitizeFilenamePart(rawBase, "document")
+        : rawBase;
       var data = {};
       data[storageKey] = html;
+      if (isSlides) data.slidesTitle = base;
       chrome.storage.session.set(data, function () {
         chrome.runtime.sendMessage({ type: "openExtensionPage", page: page });
       });
       // Download via background and cache path
       var folders = { slides: "AI Slides", report: "AI Report", dashboard: "AI Dashboard" };
       var folder = folders[mode] || "AI Slides";
-      var rawBase = (sourceName || "document").replace(/\.[^.]+$/, "");
-      var base = root.BaselineShared && typeof root.BaselineShared.sanitizeFilenamePart === "function"
-        ? root.BaselineShared.sanitizeFilenamePart(rawBase, "document")
-        : rawBase;
       var dlFilename = "Beautiful Markdown/" + folder + "/" + base + ".html";
       chrome.runtime.sendMessage({
         type: "downloadEditorial",
+        editorialMode: mode,
         html: html,
         filename: dlFilename,
         cacheKey: cacheKey
@@ -1400,7 +1406,7 @@
         port.onMessage.addListener(function (msg) {
           if (!msg || settled) return;
           if (msg.type === "chunk") {
-            pill.update(msg.tokens || 0);
+            pill.update(msg.tokens || 0, msg.slidesCount || 0);
           }
           if (msg.type === "done") {
             settled = true;

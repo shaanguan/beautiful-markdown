@@ -32,8 +32,10 @@
 
 importScripts("/src/translator-core.js");
 importScripts("/src/viewer-launch.js");
+importScripts("/src/slides-runtime.js");
 
 const Core = self.BaselineTranslatorCore;
+const SlidesRuntime = self.BaselineSlidesRuntime;
 
 // ── Session map: bridges the originating tab and the viewer tab ────
 //
@@ -654,7 +656,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === "downloadEditorial") {
     var safeFilename = sanitizeEditorialFilename(msg.filename, "editorial.html");
     var validCacheKey = isValidEditorialCacheKey(msg.cacheKey) ? msg.cacheKey : "";
-    var dataUrl = "data:text/html;charset=utf-8," + encodeURIComponent(msg.html || "");
+    var rawHtml = String(msg.html || "");
+    var isSlidesDl = SlidesRuntime && SlidesRuntime.looksLikeSlides(rawHtml, msg.editorialMode);
+    if (isSlidesDl && !/<!--\s*BM_STANDALONE_SLIDES\s*-->/.test(rawHtml)) {
+      var safeBase = safeFilename.replace(/^.*\//, "").replace(/\.[^.]+$/, "").trim() || "AI Slides";
+      rawHtml = SlidesRuntime.buildStandalonePlayerHtml(rawHtml, safeBase);
+    }
+    var dataUrl = "data:text/html;charset=utf-8," + encodeURIComponent(rawHtml);
     chrome.downloads.download({
       url: dataUrl,
       filename: safeFilename,
@@ -732,88 +740,11 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name === "editorial-direct") handleEditorialPort(port);
 });
 
-function wrapSlidesAsStandalone(raw) {
-  var escapedData = JSON.stringify(raw).replace(/<\//g, '<\\/');
-  return '<!DOCTYPE html>\n<html lang="en">\n<head>\n' +
-    '<meta charset="UTF-8"/>\n<meta name="viewport" content="width=device-width,initial-scale=1"/>\n' +
-    '<title>Slides</title>\n<style>\n' +
-    ':root{color-scheme:dark}*{box-sizing:border-box}' +
-    'html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;' +
-    'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#fff}' +
-    '#stage-wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}' +
-    '#stage{width:1280px;height:720px;transform-origin:center center;background:#000;' +
-    'box-shadow:0 12px 40px rgba(0,0,0,.6);position:relative}' +
-    '#stage iframe{width:100%;height:100%;border:0;background:#000;display:block}' +
-    '#event-shield{position:absolute;inset:0;background:transparent;z-index:5;cursor:default}' +
-    '#controls{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);display:flex;' +
-    'align-items:center;gap:12px;padding:8px 14px;background:rgba(20,20,20,.78);' +
-    'border:1px solid rgba(255,255,255,.12);border-radius:999px;backdrop-filter:blur(12px);' +
-    'transition:opacity .25s;opacity:1;z-index:10}' +
-    '#controls.fade{opacity:0;pointer-events:none}' +
-    '#controls button{width:30px;height:30px;border-radius:50%;border:0;background:rgba(255,255,255,.1);' +
-    'color:#fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;' +
-    'font-size:14px;line-height:1;padding:0}' +
-    '#controls button:hover:not(:disabled){background:rgba(255,255,255,.2)}' +
-    '#controls button:disabled{opacity:.35;cursor:default}' +
-    '#controls button.active{background:rgba(255,255,255,.32)}' +
-    '#controls button svg{display:block}' +
-    '#counter{font-variant-numeric:tabular-nums;font-size:13px;min-width:64px;text-align:center;user-select:none}' +
-    '#hint{position:fixed;right:16px;bottom:16px;font-size:11px;color:rgba(255,255,255,.45);user-select:none;pointer-events:none}' +
-    '#hint.fade{opacity:0}' +
-    '\n</style>\n</head>\n<body>\n' +
-    '<div id="stage-wrap"><div id="stage">' +
-    '<iframe id="frame" sandbox="allow-scripts" allow="fullscreen"></iframe>' +
-    '<div id="event-shield" aria-hidden="true"></div>' +
-    '</div></div>\n' +
-    '<div id="controls" role="toolbar">' +
-    '<button id="prev" type="button" aria-label="Previous"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M9 3L5 7L9 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
-    '<span id="counter">- / -</span>' +
-    '<button id="next" type="button" aria-label="Next"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M5 3L9 7L5 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
-    '<button id="fs" type="button" aria-label="Fullscreen"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 5V2H5 M9 2H12V5 M12 9V12H9 M5 12H2V9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
-    '</div>\n' +
-    '<div id="hint">&larr; &rarr; Space &middot; F fullscreen &middot; Esc exit</div>\n' +
-    '<script>\n(function(){\n' +
-    'var W=1280,H=720,idx=0,urls=[];\n' +
-    'var stage=document.getElementById("stage"),wrap=document.getElementById("stage-wrap"),' +
-    'frame=document.getElementById("frame"),counter=document.getElementById("counter"),' +
-    'prev=document.getElementById("prev"),next=document.getElementById("next"),' +
-    'fs=document.getElementById("fs"),ctrl=document.getElementById("controls"),' +
-    'hint=document.getElementById("hint"),ft=null;\n' +
-    'function fit(){var r=wrap.getBoundingClientRect();if(!r.width||!r.height)return;' +
-    'stage.style.transform="scale("+Math.min(r.width/W,r.height/H)+")"}\n' +
-    'function show(){if(!urls.length){counter.textContent="0 / 0";prev.disabled=next.disabled=true;return}' +
-    'if(idx<0)idx=0;if(idx>urls.length-1)idx=urls.length-1;' +
-    'frame.src=urls[idx];counter.textContent=(idx+1)+" / "+urls.length;' +
-    'prev.disabled=idx<=0;next.disabled=idx>=urls.length-1}\n' +
-    'function go(d){var n=idx+d;if(n<0||n>=urls.length)return false;idx=n;show();return true}\n' +
-    'function jump(n){if(n<1||n>urls.length)return false;idx=n-1;show();return true}\n' +
-    'function tfs(){if(document.fullscreenElement){if(document.exitFullscreen)document.exitFullscreen()}' +
-    'else{var r=document.documentElement;if(r&&r.requestFullscreen){var p=r.requestFullscreen();' +
-    'if(p&&typeof p.catch==="function")p.catch(function(){})}}}\n' +
-    'function sc(){ctrl.classList.remove("fade");hint.classList.remove("fade");' +
-    'if(ft)clearTimeout(ft);ft=setTimeout(function(){ctrl.classList.add("fade");hint.classList.add("fade")},2000)}\n' +
-    'prev.addEventListener("click",function(){go(-1)});\n' +
-    'next.addEventListener("click",function(){go(1)});\n' +
-    'fs.addEventListener("click",tfs);\n' +
-    'document.addEventListener("fullscreenchange",function(){fs.classList.toggle("active",!!document.fullscreenElement)});\n' +
-    'function kd(e){if(e.key==="ArrowLeft"||e.key==="PageUp"){if(go(-1))e.preventDefault()}' +
-    'else if(e.key==="ArrowRight"||e.key==="PageDown"||e.key===" "){if(go(1))e.preventDefault()}' +
-    'else if(e.key==="Home"){if(jump(1))e.preventDefault()}' +
-    'else if(e.key==="End"){if(jump(urls.length))e.preventDefault()}' +
-    'else if(e.key==="f"||e.key==="F"){tfs();e.preventDefault()}' +
-    'else if(e.key==="Escape"){if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen()}' +
-    'else if(/^[0-9]$/.test(e.key)){var n=parseInt(e.key,10);if(n>=1&&jump(n))e.preventDefault()}}\n' +
-    'document.addEventListener("keydown",kd);\n' +
-    'document.addEventListener("mousemove",function(e){if(e.clientY>window.innerHeight-200)sc()});\n' +
-    'var sh=document.getElementById("event-shield");if(sh)sh.addEventListener("mousemove",function(e){' +
-    'var r=frame.getBoundingClientRect();if(r.top+e.clientY>window.innerHeight-200)sc()});\n' +
-    'if(typeof ResizeObserver!=="undefined")new ResizeObserver(fit).observe(wrap);' +
-    'else window.addEventListener("resize",fit);\n' +
-    'var raw=' + escapedData + ';\n' +
-    'var slides=raw.split(/\\n?=== SLIDE \\d+ ===\\n?/).filter(Boolean);\n' +
-    'urls=slides.map(function(h){return URL.createObjectURL(new Blob([h],{type:"text/html"}))});\n' +
-    'idx=0;show();fit();sc();\n' +
-    '})();\n</script>\n</body>\n</html>';
+function wrapSlidesAsStandalone(raw, title) {
+  if (SlidesRuntime && typeof SlidesRuntime.buildStandalonePlayerHtml === "function") {
+    return SlidesRuntime.buildStandalonePlayerHtml(raw, title);
+  }
+  return String(raw || "");
 }
 
 function handleEditorialPort(port) {
@@ -837,28 +768,35 @@ function handleEditorialPort(port) {
         postMessage: (m) => {
           if (cancelled) return;
           if (m.type === "chunk") {
-            safePost(port, { type: "chunk", tokens: (m.text || "").length });
+            var chunkText = m.text || "";
+            var slidesCount = (msg.editorialMode === "slides" && SlidesRuntime)
+              ? SlidesRuntime.countStreamedSlides(chunkText)
+              : 0;
+            safePost(port, { type: "chunk", tokens: chunkText.length, slidesCount: slidesCount });
           } else if (m.type === "done") {
             var html = m.text || "";
-            var isSlides = /=== SLIDE 1 ===/.test(html);
-            var sKey = isSlides ? "slidesHtml" : "editorialHtml";
-            var page = isSlides ? "slides-player.html" : "editorial.html";
-            var sData = {};
-            sData[sKey] = html;
-            chrome.storage.session.set(sData, () => {
-              chrome.tabs.create({ url: chrome.runtime.getURL(page) });
-            });
-            // Download — wrap in standalone player if slides
-            var folders = { slides: "AI Slides", report: "AI Report", dashboard: "AI Dashboard" };
-            var folder = folders[msg.editorialMode] || "AI Slides";
+            var isSlides = SlidesRuntime
+              ? SlidesRuntime.looksLikeSlides(html, msg.editorialMode)
+              : (msg.editorialMode === "slides" || /===\s*(?:DECK|SLIDE\s+1)\s*===/i.test(html));
             var base = String(msg.sourceName || "document")
               .replace(/\.[^.]+$/, "")
               .replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, "")
               .replace(/^\.+/, "")
               .replace(/\.\./g, "")
               .trim() || "document";
+            var sKey = isSlides ? "slidesHtml" : "editorialHtml";
+            var page = isSlides ? "slides-player.html" : "editorial.html";
+            var sData = {};
+            sData[sKey] = html;
+            if (isSlides) sData.slidesTitle = base;
+            chrome.storage.session.set(sData, () => {
+              chrome.tabs.create({ url: chrome.runtime.getURL(page) });
+            });
+            // Download — wrap in standalone player if slides
+            var folders = { slides: "AI Slides", report: "AI Report", dashboard: "AI Dashboard" };
+            var folder = folders[msg.editorialMode] || "AI Slides";
             var dlFilename = "Beautiful Markdown/" + folder + "/" + base + ".html";
-            var dlHtml = isSlides ? wrapSlidesAsStandalone(html) : html;
+            var dlHtml = isSlides ? wrapSlidesAsStandalone(html, base) : html;
             var dataUrl = "data:text/html;charset=utf-8," + encodeURIComponent(dlHtml);
             var validCacheKey = isValidEditorialCacheKey(msg.cacheKey) ? msg.cacheKey : "";
             chrome.downloads.download({
@@ -1055,16 +993,27 @@ async function loadEditorialPrompt(mode) {
 
 async function runEditorial({ markdown, settings, editorialMode }, port, ctx) {
   const opts = settings || {};
-  const systemPrompt = await loadEditorialPrompt(editorialMode);
-  const userPrompt =
-    "这是自动化调用，跳过方案描述，直接输出完整 HTML。不要用 markdown 代码块包裹，直接输出 HTML 源码。\n\n" +
-    "---\n\n" + markdown;
+  const mode = editorialMode || "slides";
+  const isSlidesMode = mode === "slides";
+  const systemPrompt = await loadEditorialPrompt(mode);
+  const userPrompt = isSlidesMode
+    ? (
+        "这是自动化一次性调用：不要提问、不要输出方案说明、不要使用 markdown 代码块包裹。\n" +
+        "请直接从 === DECK === 开始输出（包含共享字体与 CSS），接着按顺序输出 === SLIDE 1 ===、=== SLIDE 2 === ... 每一页幻灯片。\n\n" +
+        "---\n\n" + markdown
+      )
+    : (
+        "这是自动化调用，跳过方案描述，直接输出完整 HTML。不要用 markdown 代码块包裹，直接输出 HTML 源码。\n\n" +
+        "---\n\n" + markdown
+      );
 
   const result = await streamWithModel({
     prompt: userPrompt,
     systemPrompt,
     opts,
     ctx,
+    temperature: isSlidesMode ? 0.65 : 0.35,
+    inactivityTimeoutMs: 180_000,
     onChunk: (_delta, accum) => {
       safePost(port, { type: "chunk", text: accum });
     },
@@ -1084,9 +1033,13 @@ async function runEditorial({ markdown, settings, editorialMode }, port, ctx) {
     return;
   }
 
-  let html = result.output;
-  const fence = String(html || "").trim().match(/^```(?:html)?\s*\r?\n([\s\S]*)\r?\n```$/i);
+  let html = String(result.output || "");
+  const fence = html.trim().match(/^```(?:html|markdown|md)?\s*\r?\n([\s\S]*)\r?\n```$/i);
   if (fence) html = fence[1];
+  if (isSlidesMode) {
+    const firstDelim = html.search(/^[ \t]*===[ \t]*(?:DECK|SLIDE[ \t]+\d+)[ \t]*===[ \t]*$/im);
+    if (firstDelim > 0) html = html.slice(firstDelim);
+  }
 
   safePost(port, { type: "done", text: html });
   try { port.disconnect(); } catch (_) {}
@@ -1099,7 +1052,7 @@ async function runEditorial({ markdown, settings, editorialMode }, port, ctx) {
 // (translate restores tokens; rewrite emits the raw partial text).
 // onChunk receives both the raw delta and the running accumulator so
 // the caller can choose. Returns { success, output, model, error }.
-async function streamWithModel({ prompt, systemPrompt, opts, ctx, onChunk, onActivity }) {
+async function streamWithModel({ prompt, systemPrompt, opts, ctx, onChunk, onActivity, temperature, inactivityTimeoutMs }) {
   const provider = opts.provider === "openai" ? "openai" : "google";
   const models = provider === "google"
     ? Core.orderSelectedFirst(Core.GOOGLE_MODEL_OPTIONS, opts.model)
@@ -1138,14 +1091,16 @@ async function streamWithModel({ prompt, systemPrompt, opts, ctx, onChunk, onAct
         if (provider === "google") {
           await streamGoogleAiStudio({
             prompt, systemPrompt, model, apiKey: opts.apiKey,
-            signal: aborter.signal, onChunk: wrappedOnChunk
+            signal: aborter.signal, onChunk: wrappedOnChunk,
+            temperature, inactivityTimeoutMs
           });
         } else {
           await streamOpenAiCompatible({
             prompt, systemPrompt, model, apiKey: opts.apiKey,
             baseUrl: opts.baseUrl,
             signal: aborter.signal, onChunk: wrappedOnChunk,
-            onActivity: onActivity || null
+            onActivity: onActivity || null,
+            temperature, inactivityTimeoutMs
           });
         }
         success = true;
@@ -1347,7 +1302,7 @@ function createInactivityController(parentSignal, timeoutMs) {
 
 // ── Google AI Studio (streamGenerateContent) ───────────────────────
 
-async function streamGoogleAiStudio({ prompt, systemPrompt, model, apiKey, signal, onChunk }) {
+async function streamGoogleAiStudio({ prompt, systemPrompt, model, apiKey, signal, onChunk, temperature, inactivityTimeoutMs }) {
   if (!apiKey) throw new Error("Missing Google AI Studio API key");
 
   const url =
@@ -1357,13 +1312,16 @@ async function streamGoogleAiStudio({ prompt, systemPrompt, model, apiKey, signa
 
   const body = {
     contents: [{ role: "user", parts: [{ text: prompt }] }],
-    generationConfig: { temperature: 0.2 }
+    generationConfig: { temperature: typeof temperature === "number" ? temperature : 0.2 }
   };
   if (systemPrompt) {
     body.systemInstruction = { parts: [{ text: systemPrompt }] };
   }
 
-  const timeoutCtrl = createInactivityController(signal, STREAM_INACTIVITY_TIMEOUT_MS);
+  const timeoutCtrl = createInactivityController(
+    signal,
+    typeof inactivityTimeoutMs === "number" && inactivityTimeoutMs > 0 ? inactivityTimeoutMs : STREAM_INACTIVITY_TIMEOUT_MS
+  );
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -1406,7 +1364,7 @@ async function streamGoogleAiStudio({ prompt, systemPrompt, model, apiKey, signa
 
 // ── OpenAI-compatible chat.completions ─────────────────────────────
 
-async function streamOpenAiCompatible({ prompt, systemPrompt, model, apiKey, baseUrl, signal, onChunk, onActivity }) {
+async function streamOpenAiCompatible({ prompt, systemPrompt, model, apiKey, baseUrl, signal, onChunk, onActivity, temperature, inactivityTimeoutMs }) {
   if (!apiKey) throw new Error("Missing API key");
 
   const url = Core.buildOpenAiChatCompletionsUrl(
@@ -1421,10 +1379,13 @@ async function streamOpenAiCompatible({ prompt, systemPrompt, model, apiKey, bas
     model: model || Core.OPENAI_DEFAULT_MODEL,
     messages,
     stream: true,
-    temperature: 0.2
+    temperature: typeof temperature === "number" ? temperature : 0.2
   };
 
-  const timeoutCtrl = createInactivityController(signal, STREAM_INACTIVITY_TIMEOUT_MS);
+  const timeoutCtrl = createInactivityController(
+    signal,
+    typeof inactivityTimeoutMs === "number" && inactivityTimeoutMs > 0 ? inactivityTimeoutMs : STREAM_INACTIVITY_TIMEOUT_MS
+  );
   try {
     const res = await fetch(url, {
       method: "POST",

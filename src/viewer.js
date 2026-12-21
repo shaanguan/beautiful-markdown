@@ -640,7 +640,7 @@
         var settled = false;
         port.onMessage.addListener(function (msg) {
           if (!msg || settled) return;
-          if (msg.type === "chunk" && pill) pill.update(msg.tokens || 0);
+          if (msg.type === "chunk" && pill) pill.update(msg.tokens || 0, msg.slidesCount || 0);
           if (msg.type === "done") { settled = true; if (pill) pill.remove(); try { port.disconnect(); } catch (_) {} return resolve(); }
           if (msg.type === "error") { settled = true; if (pill) pill.error(msg.message || "生成失败"); try { port.disconnect(); } catch (_) {} return resolve({ error: msg.message }); }
         });
@@ -1287,7 +1287,13 @@
           statusPill.hide();
           try { port.disconnect(); } catch (_) {}
           var edHtml = lastText;
-          var isSlides = /=== SLIDE 1 ===/.test(edHtml);
+          var isSlides = window.BaselineSlidesRuntime
+            ? window.BaselineSlidesRuntime.looksLikeSlides(edHtml, editorialMode)
+            : (editorialMode === "slides" || /===\s*(?:DECK|SLIDE\s+1)\s*===/i.test(edHtml));
+          var rawBase = (sourceName || "document").replace(/\.[^.]+$/, "");
+          var base = window.BaselineShared && typeof window.BaselineShared.sanitizeFilenamePart === "function"
+            ? window.BaselineShared.sanitizeFilenamePart(rawBase, "document")
+            : rawBase;
 
           // Cache the result for next time
           if (editorialCacheKey) {
@@ -1297,7 +1303,7 @@
           }
 
           if (isSlides) {
-            chrome.storage.session.set({ slidesHtml: edHtml }, function () {
+            chrome.storage.session.set({ slidesHtml: edHtml, slidesTitle: base }, function () {
               var spUrl = chrome.runtime.getURL("slides-player.html");
               window.open(spUrl, "_blank");
             });
@@ -1325,12 +1331,11 @@
           // Download to subfolder and cache path
           var edFolders = { slides: "AI Slides", report: "AI Report", dashboard: "AI Dashboard" };
           var folder = edFolders[editorialMode] || "AI Slides";
-          var rawBase = (sourceName || "document").replace(/\.[^.]+$/, "");
-          var base = window.BaselineShared && typeof window.BaselineShared.sanitizeFilenamePart === "function"
-            ? window.BaselineShared.sanitizeFilenamePart(rawBase, "document")
-            : rawBase;
           var dlFilename = "Beautiful Markdown/" + folder + "/" + base + ".html";
-          var blob = new Blob([edHtml], { type: "text/html;charset=utf-8" });
+          var dlHtml = (isSlides && window.BaselineSlidesRuntime)
+            ? window.BaselineSlidesRuntime.buildStandalonePlayerHtml(edHtml, base)
+            : edHtml;
+          var blob = new Blob([dlHtml], { type: "text/html;charset=utf-8" });
           var dlUrl = URL.createObjectURL(blob);
           chrome.downloads.download({
             url: dlUrl,
