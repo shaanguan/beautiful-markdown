@@ -18,8 +18,8 @@
   var streamStop = document.getElementById("stream-stop");
 
   var rawHtml = "";
-  var editorialMode = "report";
-  var docTitle = "AI Report";
+  var editorialMode = "visualization";
+  var docTitle = "Visualization";
   var hostTheme = null;
   var vendorAssets = {};
   var sandboxReady = false;
@@ -35,8 +35,8 @@
   var pendingSnapshot = null;
   var lastScrollY = 0;
 
-  function modeLabel(mode) {
-    return mode === "dashboard" ? "AI Dashboard" : "AI Report";
+  function modeLabel() {
+    return "Visualization";
   }
 
   function updateStreamPill(visible, text) {
@@ -142,9 +142,9 @@
     if (emptyEl) emptyEl.hidden = true;
     if (loadingEl) loadingEl.hidden = true;
     if (toolbar) toolbar.hidden = false;
-    if (modeBadge) modeBadge.textContent = modeLabel(editorialMode);
+    if (modeBadge) modeBadge.textContent = modeLabel();
     if (progressBar) {
-      progressBar.hidden = editorialMode === "dashboard";
+      progressBar.hidden = true;
     }
   }
 
@@ -155,8 +155,8 @@
     }
     if (theme) hostTheme = theme;
     rawHtml = html;
-    editorialMode = mode === "dashboard" ? "dashboard" : "report";
-    var fallback = modeLabel(editorialMode);
+    editorialMode = "visualization";
+    var fallback = modeLabel();
     docTitle = String(title || (Runtime ? Runtime.extractEditorialTitle(rawHtml, fallback) : fallback)).trim() || fallback;
     document.title = docTitle;
     docReady = false;
@@ -182,15 +182,14 @@
         fontBaseUrl: fontBaseUrl,
         theme: hostTheme,
         idiomorphJs: idiomorphJs,
-        title: docTitle,
-        isWidget: false
+        title: docTitle
       });
       postToSandbox({ type: "stream-init", html: shellHtml });
       streamShellMounted = true;
       if (emptyEl) emptyEl.hidden = true;
       if (loadingEl) loadingEl.hidden = true;
       if (progressBar) {
-        progressBar.hidden = editorialMode === "dashboard";
+        progressBar.hidden = true;
         progressBar.style.width = "0%";
       }
     }
@@ -204,10 +203,10 @@
   function applyStreamingChunk(partialText) {
     if (!Runtime || typeof Runtime.extractStreamingSnapshot !== "function") return;
     var chars = String(partialText || "").length;
-    updateStreamPill(true, "Streaming " + modeLabel(editorialMode) + " · " + chars.toLocaleString() + " chars");
+    updateStreamPill(true, "Streaming " + modeLabel() + " · " + chars.toLocaleString() + " chars");
 
-    var snap = Runtime.extractStreamingSnapshot(partialText, docTitle || modeLabel(editorialMode));
-    if (snap.title && snap.title !== modeLabel(editorialMode)) {
+    var snap = Runtime.extractStreamingSnapshot(partialText, docTitle || modeLabel());
+    if (snap.title && snap.title !== modeLabel()) {
       docTitle = snap.title;
       document.title = docTitle;
     }
@@ -246,16 +245,16 @@
     loadDocument(text, mode || editorialMode, title || docTitle, theme || hostTheme);
   }
 
-  function attachStream(streamId, initialMode) {
+  function attachStream(streamId) {
     isStreaming = true;
-    editorialMode = initialMode === "dashboard" ? "dashboard" : "report";
-    docTitle = modeLabel(editorialMode);
+    editorialMode = "visualization";
+    docTitle = modeLabel();
     document.title = docTitle;
     lastScrollY = 0;
     if (emptyEl) emptyEl.hidden = true;
     if (toolbar) toolbar.hidden = true;
     if (loadingEl) loadingEl.hidden = false;
-    updateStreamPill(true, "Streaming " + modeLabel(editorialMode) + "…");
+    updateStreamPill(true, "Streaming " + modeLabel() + "…");
     ensureIdiomorph();
 
     try {
@@ -271,7 +270,7 @@
       if (!msg) return;
       if (msg.type === "init") {
         if (msg.theme) hostTheme = msg.theme;
-        if (msg.edType) editorialMode = msg.edType === "dashboard" ? "dashboard" : "report";
+        editorialMode = "visualization";
         if (msg.title) {
           docTitle = String(msg.title);
           document.title = docTitle;
@@ -290,9 +289,9 @@
       } else if (msg.type === "stream-chunk") {
         applyStreamingChunk(msg.text);
       } else if (msg.type === "stream-done") {
-        finalizeStream(msg.text, msg.mode === "dashboard" ? "dashboard" : editorialMode, msg.title, msg.theme, false);
+        finalizeStream(msg.text, "visualization", msg.title, msg.theme, false);
       } else if (msg.type === "stream-cancelled") {
-        finalizeStream(msg.text, msg.mode === "dashboard" ? "dashboard" : editorialMode, msg.title, msg.theme, true);
+        finalizeStream(msg.text, "visualization", msg.title, msg.theme, true);
       } else if (msg.type === "stream-error") {
         isStreaming = false;
         updateStreamPill(false);
@@ -300,7 +299,7 @@
       } else if (msg.type === "stream-missing") {
         isStreaming = false;
         updateStreamPill(false);
-        showEmpty("This editorial generation session has expired.");
+        showEmpty("This visualization generation session has expired.");
       }
     });
 
@@ -338,9 +337,9 @@
           theme: hostTheme
         })
       : rawHtml;
-    var safeName = String(docTitle || modeLabel(editorialMode))
+    var safeName = String(docTitle || modeLabel())
       .replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, "")
-      .trim() || modeLabel(editorialMode);
+      .trim() || modeLabel();
     var blob = new Blob([standalone], { type: "text/html;charset=utf-8" });
     var url = URL.createObjectURL(blob);
     var a = document.createElement("a");
@@ -387,9 +386,14 @@
         if (typeof e.data.scrollY === "number" && Number.isFinite(e.data.scrollY)) {
           lastScrollY = e.data.scrollY;
         }
-        if (progressBar && !progressBar.hidden) {
-          var p = typeof e.data.progress === "number" ? Math.max(0, Math.min(1, e.data.progress)) : 0;
-          progressBar.style.width = (p * 100).toFixed(2) + "%";
+        if (progressBar) {
+          if (typeof e.data.scrollable === "boolean") {
+            progressBar.hidden = !e.data.scrollable;
+          }
+          if (!progressBar.hidden) {
+            var p = typeof e.data.progress === "number" ? Math.max(0, Math.min(1, e.data.progress)) : 0;
+            progressBar.style.width = (p * 100).toFixed(2) + "%";
+          }
         }
       }
       return;
@@ -402,14 +406,13 @@
 
   var params = new URLSearchParams(location.search);
   var streamId = params.get("stream");
-  var modeParam = params.get("mode");
   if (streamId) {
-    attachStream(streamId, modeParam);
+    attachStream(streamId);
   } else {
     chrome.storage.session.get(["editorialHtml", "editorialMode", "editorialTitle", "editorialTheme"], function (result) {
       if (result && typeof result.editorialHtml === "string" && result.editorialHtml) {
         var html = result.editorialHtml;
-        var mode = result.editorialMode || "report";
+        var mode = result.editorialMode || "visualization";
         var title = typeof result.editorialTitle === "string" ? result.editorialTitle : "";
         var theme = result.editorialTheme || null;
         chrome.storage.session.remove(["editorialHtml", "editorialMode", "editorialTitle", "editorialTheme"]);

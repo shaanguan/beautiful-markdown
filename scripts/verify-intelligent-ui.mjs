@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Repeatable automated verification & static security audit for
- * Beautiful Markdown's Intelligent UI stack.
+ * Beautiful Markdown's Slides & Visualization stack.
  *
  * Run: node scripts/verify-intelligent-ui.mjs
  */
@@ -43,8 +43,8 @@ const JS_FILES = [
   "src/editorial-runtime.js",
   "src/slides-player.js",
   "src/editorial-page.js",
-  "src/inline-visualizer.js",
   "src/selection-menu.js",
+  "src/toc.js",
   "src/baseline-surface.js",
   "src/viewer.js",
   "src/translator-bg.js"
@@ -55,14 +55,14 @@ for (const rel of JS_FILES) {
   });
 }
 
-console.log("\n2. Auditing manifest.json & MV3 CSP invariants...");
+console.log("\n2. Auditing manifest.json, retired files, UI labels & MV3 CSP invariants...");
 const manifest = JSON.parse(read("manifest.json"));
-check("manifest.sandbox.pages contains all 3 sandboxes", () => {
+check("manifest.sandbox.pages contains slides & editorial sandboxes only", () => {
   const pages = manifest.sandbox && manifest.sandbox.pages;
   assert(Array.isArray(pages));
-  for (const p of ["slides-sandbox.html", "editorial-sandbox.html", "widget-sandbox.html"]) {
-    assert(pages.includes(p), "missing sandbox page: " + p);
-  }
+  assert(pages.includes("slides-sandbox.html"), "missing slides-sandbox.html");
+  assert(pages.includes("editorial-sandbox.html"), "missing editorial-sandbox.html");
+  assert(!pages.includes("widget-sandbox.html"), "widget-sandbox.html must be removed");
 });
 
 check("manifest.content_security_policy.sandbox hardened", () => {
@@ -79,9 +79,9 @@ check("manifest.content_security_policy.sandbox hardened", () => {
   assert(csp.includes("base-uri 'none'"), "must include base-uri 'none'");
 });
 
-check("web_accessible_resources exposes widget-sandbox.html and not vendor JS leaks", () => {
+check("web_accessible_resources omits widget-sandbox.html and vendor JS leaks", () => {
   const res = manifest.web_accessible_resources.flatMap((entry) => entry.resources || []);
-  assert(res.includes("widget-sandbox.html"), "widget-sandbox.html must be web accessible");
+  assert(!res.includes("widget-sandbox.html"), "widget-sandbox.html must NOT be web accessible");
   assert(!res.includes("vendor/idiomorph.min.js"), "idiomorph must NOT be web accessible");
   assert(!res.includes("vendor/chart.umd.min.js"), "chart.js must NOT be web accessible");
   assert(!res.includes("vendor/lucide.min.js"), "lucide must NOT be web accessible");
@@ -90,25 +90,45 @@ check("web_accessible_resources exposes widget-sandbox.html and not vendor JS le
   assert(!res.includes("vendor/katex.min.js"), "katex.min.js must NOT be web accessible");
 });
 
-check("content_scripts[1] loads design-primitives and inline-visualizer in order", () => {
+check("content_scripts[1] loads design-primitives before baseline-surface and omits inline-visualizer", () => {
   const js = manifest.content_scripts[1].js;
   const dpIdx = js.indexOf("src/design-primitives.js");
   const bsIdx = js.indexOf("src/baseline-surface.js");
-  const ivIdx = js.indexOf("src/inline-visualizer.js");
-  const smIdx = js.indexOf("src/selection-menu.js");
   assert(dpIdx >= 0 && bsIdx > dpIdx, "design-primitives.js must load before baseline-surface.js");
-  assert(ivIdx >= 0 && smIdx > ivIdx, "inline-visualizer.js must load before selection-menu.js");
+  assert(!js.includes("src/inline-visualizer.js"), "inline-visualizer.js must NOT be in content_scripts");
 });
 
-check("open.html, viewer.html, slides-player.html, editorial.html load required scripts", () => {
+check("HTML pages & prompts reflect unified Visualization and retired inline visualizer", () => {
   assert(read("open.html").includes("src/design-primitives.js"));
-  assert(read("open.html").includes("src/inline-visualizer.js"));
+  assert(!read("open.html").includes("src/inline-visualizer.js"));
   assert(read("viewer.html").includes("src/design-primitives.js"));
-  assert(read("viewer.html").includes("src/inline-visualizer.js"));
+  assert(!read("viewer.html").includes("src/inline-visualizer.js"));
   assert(read("slides-player.html").includes("src/design-primitives.js"));
   assert(read("editorial.html").includes("src/design-primitives.js"));
-  assert(fs.existsSync(path.join(ROOT, "prompts/inline-visualizer.md")));
-  assert(fs.existsSync(path.join(ROOT, "widget-sandbox.html")));
+  assert(read("editorial.html").includes(">Visualization<"));
+  assert(fs.existsSync(path.join(ROOT, "prompts/editorial-visualization.md")));
+  for (const retired of [
+    "src/inline-visualizer.js",
+    "widget-sandbox.html",
+    "prompts/inline-visualizer.md",
+    "prompts/editorial-report.md",
+    "prompts/editorial-dashboard.md"
+  ]) {
+    assert(!fs.existsSync(path.join(ROOT, retired)), "retired file still exists: " + retired);
+  }
+});
+
+check("src/toc.js and src/selection-menu.js use streamlined labels without Visualize", () => {
+  const toc = read("src/toc.js");
+  assert(toc.includes('"Visualization"'), "toc.js must include Visualization");
+  assert(toc.includes('"Slides"'), "toc.js must include Slides");
+  assert(toc.includes(">Translate<"), "toc.js must include Translate");
+  for (const oldLabel of ["AI Report", "AI Dashboard", "AI Slides", "AI Translate"]) {
+    assert(!toc.includes(oldLabel), "toc.js must NOT contain " + oldLabel);
+  }
+  const sel = read("src/selection-menu.js");
+  assert(!sel.includes("BaselineInlineVisualizer"), "selection-menu.js must NOT reference BaselineInlineVisualizer");
+  assert(!sel.includes("ICON_VISUALIZE"), "selection-menu.js must NOT reference ICON_VISUALIZE");
 });
 
 console.log("\n3. Testing runtime modules in VM sandbox...");
@@ -126,8 +146,7 @@ const vmCtx = vm.createContext(sandboxGlobal);
 for (const rel of [
   "src/design-primitives.js",
   "src/slides-runtime.js",
-  "src/editorial-runtime.js",
-  "src/inline-visualizer.js"
+  "src/editorial-runtime.js"
 ]) {
   vm.runInContext(read(rel), vmCtx, { filename: rel });
 }
@@ -135,7 +154,6 @@ for (const rel of [
 const DP = vmCtx.BaselineDesignPrimitives;
 const SR = vmCtx.BaselineSlidesRuntime;
 const ER = vmCtx.BaselineEditorialRuntime;
-const IV = vmCtx.BaselineInlineVisualizer;
 const idiomorphCode = read("vendor/idiomorph.min.js");
 
 check("Idiomorph exports morph()", () => {
@@ -151,13 +169,13 @@ check("All 5 presets × 2 modes emit clean primitives CSS & prompt hints", () =>
       const t = DP.normalizeTheme({ preset, mode });
       assert.strictEqual(t.preset, preset);
       assert.strictEqual(t.mode, mode);
-      const css = DP.buildDesignPrimitivesCss(t, { scope: "widget" });
+      const css = DP.buildDesignPrimitivesCss(t);
       assert(css.includes("--bm-bg:" + t.bg), "missing --bm-bg for " + preset + "/" + mode);
       assert(css.includes(".bm-card{"), "missing .bm-card");
       assert(css.includes(".bm-slider"), "missing .bm-slider");
       assert(css.includes(".bm-tabs"), "missing .bm-tabs");
       assert(!css.includes("!important"), "primitives CSS must not use !important");
-      const hint = DP.buildThemePromptHint(t, "widget");
+      const hint = DP.buildThemePromptHint(t, "visualization");
       assert(hint.includes(t.bg) && hint.includes("--bm-*"));
     }
   }
@@ -207,7 +225,7 @@ check("parseStreamingSlidesDeck marks completed slides progressively", () => {
 
 check("extractStreamingSnapshot strips complete/unclosed scripts, unsafe tags, and broken trailing tag", () => {
   const partial =
-    "```html\n<!DOCTYPE html><html><head><title>Live Q4 Report</title>" +
+    "```html\n<!DOCTYPE html><html><head><title>Live Q4 Visualization</title>" +
     "<style>@import url(https://evil.example/a.css); body{color:#111;}</style>" +
     "<style>body{background:red</style_unclosed" +
     "</head><body><h1>Revenue Overview</h1>" +
@@ -219,7 +237,7 @@ check("extractStreamingSnapshot strips complete/unclosed scripts, unsafe tags, a
     "<script>var broken = \"unclosed";
   const snap = ER.extractStreamingSnapshot(partial, "Fallback");
   assert.strictEqual(snap.hasContent, true);
-  assert.strictEqual(snap.title, "Live Q4 Report");
+  assert.strictEqual(snap.title, "Live Q4 Visualization");
   assert(snap.css.includes("color:#111"));
   assert(!snap.css.includes("evil.example"));
   assert(!snap.css.includes("background:red"));
@@ -236,7 +254,7 @@ check("extractStreamingSnapshot strips complete/unclosed scripts, unsafe tags, a
   assert(!brokenTail.bodyHtml.includes("pending"));
 });
 
-check("compileSlideDocument, compileEditorialDocument, compileWidgetDocument sanitize & order CSS properly", () => {
+check("compileSlideDocument and compileEditorialDocument sanitize, order CSS, and wire scrollable progress", () => {
   const maliciousDoc =
     "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"/>" +
     "<title>Test Doc</title>" +
@@ -249,33 +267,34 @@ check("compileSlideDocument, compileEditorialDocument, compileWidgetDocument san
 
   const theme = { preset: "paper", mode: "light" };
 
-  // Editorial (extension mode)
-  const edExt = ER.compileEditorialDocument({
+  // Visualization (extension mode)
+  const vizExt = ER.compileEditorialDocument({
     rawHtml: maliciousDoc,
     mode: "extension",
-    editorialType: "report",
+    editorialType: "visualization",
     title: "Test Doc",
     theme,
     restoreScrollY: 420,
     vendorAssets: { chart: "/*chart*/" }
   });
-  assert(edExt.includes('http-equiv="Content-Security-Policy"'), "editorial ext must have CSP meta");
-  assert(edExt.includes('id="bm-design-primitives"'), "editorial ext must have primitives style");
-  assert(edExt.indexOf('id="bm-design-primitives"') < edExt.indexOf(".custom{color:#222;}"), "primitives must appear before model CSS");
-  assert(edExt.includes("fonts.googleapis.com"), "Google Fonts link must be preserved");
-  assert(!edExt.includes("evil.example"), "malicious tags/links must be stripped");
-  assert(edExt.includes("RESTORE_SCROLL_Y=420"), "scroll restoration target must be wired");
+  assert(vizExt.includes('http-equiv="Content-Security-Policy"'), "visualization ext must have CSP meta");
+  assert(vizExt.includes('id="bm-design-primitives"'), "visualization ext must have primitives style");
+  assert(vizExt.indexOf('id="bm-design-primitives"') < vizExt.indexOf(".custom{color:#222;}"), "primitives must appear before model CSS");
+  assert(vizExt.includes("fonts.googleapis.com"), "Google Fonts link must be preserved");
+  assert(!vizExt.includes("evil.example"), "malicious tags/links must be stripped");
+  assert(vizExt.includes("RESTORE_SCROLL_Y=420"), "scroll restoration target must be wired");
+  assert(vizExt.includes("scrollable:scrollable"), "scroll progress auto-visibility flag must be emitted");
 
-  // Editorial (standalone mode)
-  const edStandalone = ER.compileEditorialDocument({
+  // Visualization (standalone mode)
+  const vizStandalone = ER.compileEditorialDocument({
     rawHtml: maliciousDoc,
     mode: "standalone",
-    editorialType: "dashboard",
+    editorialType: "visualization",
     title: "Test Doc",
     theme
   });
-  assert(edStandalone.includes("BM_STANDALONE_EDITORIAL"));
-  assert(edStandalone.includes('id="bm-design-primitives"'));
+  assert(vizStandalone.includes("BM_STANDALONE_EDITORIAL"));
+  assert(vizStandalone.includes('id="bm-design-primitives"'));
 
   // Slides (extension mode)
   const slExt = SR.compileSlideDocument({
@@ -298,35 +317,21 @@ check("compileSlideDocument, compileEditorialDocument, compileWidgetDocument san
   assert(slStandalone.includes("BM_STANDALONE_SLIDES"));
   assert(slStandalone.includes("primitivesCss"));
   assert(slStandalone.includes("--bm-bg:#FBF8F1"));
-
-  // Widget (extension mode)
-  const wgExt = IV.compileWidgetDocument({
-    rawHtml: maliciousDoc,
-    mode: "extension",
-    title: "Test Widget",
-    theme,
-    vendorAssets: { chart: "/*chart*/" }
-  });
-  assert(wgExt.includes('http-equiv="Content-Security-Policy"'));
-  assert(wgExt.indexOf('id="bm-design-primitives"') < wgExt.indexOf(".custom{color:#222;}"));
-  assert(wgExt.includes("window.bmAskFollowup"));
-  assert(!wgExt.includes("evil.example"));
-  assert(wgExt.includes("fonts.googleapis.com"));
 });
 
-check("buildStreamingShellDocument embeds idiomorph safely without breaking script tag", () => {
+check("buildStreamingShellDocument embeds idiomorph safely and reports scrollable", () => {
   const shell = ER.buildStreamingShellDocument({
-    editorialType: "report",
+    editorialType: "visualization",
     theme: { preset: "claude", mode: "dark" },
     idiomorphJs: idiomorphCode,
-    title: "Stream Test",
-    isWidget: false
+    title: "Stream Test"
   });
   assert(shell.includes('http-equiv="Content-Security-Policy"'));
   assert(shell.includes('id="bm-design-primitives"'));
   assert(shell.includes('id="bm-stream-root"'));
   assert(shell.includes("Idiomorph"));
   assert(shell.includes("stream-shell-ready"));
+  assert(shell.includes("scrollable:scrollable"));
   assert(shell.includes("#30302E"));
 });
 

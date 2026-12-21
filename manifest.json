@@ -72,7 +72,6 @@
         "src/toc.js",
         "src/translator-core.js",
         "src/translator-client.js",
-        "src/inline-visualizer.js",
         "src/selection-menu.js",
         "src/theme-switcher.js",
         "src/content.js"
@@ -102,7 +101,7 @@
     }
   ],
   "sandbox": {
-    "pages": ["slides-sandbox.html", "editorial-sandbox.html", "widget-sandbox.html"]
+    "pages": ["slides-sandbox.html", "editorial-sandbox.html"]
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self';",
@@ -117,8 +116,7 @@
         "presets/*.json",
         "prompts/*.md",
         "fonts/*",
-        "icons/material/*.svg",
-        "widget-sandbox.html"
+        "icons/material/*.svg"
       ],
       "matches": ["<all_urls>"]
     }

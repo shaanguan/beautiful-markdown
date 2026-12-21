@@ -1313,7 +1313,7 @@
               window.open(spUrl, "_blank");
             });
           } else {
-            var edType = editorialMode === "dashboard" ? "dashboard" : "report";
+            var edType = "visualization";
             var ePayload = {
               editorialHtml: edHtml,
               editorialMode: edType,
@@ -1342,8 +1342,8 @@
             }
           }
           // Download to subfolder and cache path
-          var edFolders = { slides: "AI Slides", report: "AI Report", dashboard: "AI Dashboard" };
-          var folder = edFolders[editorialMode] || "AI Slides";
+          var edFolders = { slides: "Slides", visualization: "Visualization", report: "Visualization", dashboard: "Visualization" };
+          var folder = edFolders[editorialMode] || "Slides";
           var dlFilename = "Beautiful Markdown/" + folder + "/" + base + ".html";
           var dlHtml = edHtml;
           if (isSlides && window.BaselineSlidesRuntime) {
@@ -1352,7 +1352,7 @@
             dlHtml = window.BaselineEditorialRuntime.compileEditorialDocument({
               rawHtml: edHtml,
               mode: "standalone",
-              editorialType: editorialMode === "dashboard" ? "dashboard" : "report",
+              editorialType: "visualization",
               title: base,
               theme: hostTheme
             });

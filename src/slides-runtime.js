@@ -120,7 +120,7 @@
       var t = decodeEntities(m[1].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
       if (t) return t;
     }
-    return extractHeadingTitle(fallbackHtml) || "AI Slides";
+    return extractHeadingTitle(fallbackHtml) || "Slides";
   }
 
   function extractBalancedSections(html) {
@@ -165,7 +165,7 @@
   function parseSlidesDeck(raw) {
     var text = stripFences(raw);
     if (!text) {
-      return { deckHead: "", title: "AI Slides", slides: [] };
+      return { deckHead: "", title: "Slides", slides: [] };
     }
 
     var firstDelim = text.search(DELIM_RE);
@@ -256,7 +256,7 @@
       return {
         deckHead: "",
         deckHeadComplete: !!isFinal,
-        title: "AI Slides",
+        title: "Slides",
         slides: [],
         readySlides: [],
         totalDetected: 0,
@@ -357,7 +357,7 @@
     return {
       deckHead: "",
       deckHeadComplete: !!isFinal,
-      title: "AI Slides",
+      title: "Slides",
       slides: [],
       readySlides: [],
       totalDetected: 0,
@@ -736,7 +736,7 @@
 
   function buildStandalonePlayerHtml(raw, titleOverride, theme) {
     var deck = parseSlidesDeck(raw);
-    var deckTitle = String(titleOverride || deck.title || "AI Slides").trim() || "AI Slides";
+    var deckTitle = String(titleOverride || deck.title || "Slides").trim() || "Slides";
     var baseCss = safeInlineStyle(buildBaseStageCss("", false));
     var dp = getDesignPrimitives();
     var primitivesCss = dp ? safeInlineStyle(dp.buildDesignPrimitivesCss(theme, { scope: "slides" })) : "";

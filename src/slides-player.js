@@ -7,8 +7,8 @@
 
   var idx = 0;
   var rawDeck = "";
-  var deck = { deckHead: "", title: "AI Slides", slides: [] };
-  var deckTitle = "AI Slides";
+  var deck = { deckHead: "", title: "Slides", slides: [] };
+  var deckTitle = "Slides";
   var hostTheme = null;
   var vendorAssets = {};
   var assetsPromise = null;
@@ -464,7 +464,7 @@
         title: parsed.title,
         slides: parsed.readySlides
       };
-      if (parsed.title && parsed.title !== "AI Slides") {
+      if (parsed.title && parsed.title !== "Slides") {
         deckTitle = parsed.title;
         document.title = deckTitle;
       }
@@ -493,10 +493,10 @@
     rawDeck = String(finalText || rawDeck || "");
     var parsed = Runtime
       ? Runtime.parseSlidesDeck(rawDeck)
-      : { deckHead: "", title: titleOverride || "AI Slides", slides: [] };
+      : { deckHead: "", title: titleOverride || "Slides", slides: [] };
 
     deck = parsed;
-    deckTitle = String(titleOverride || deck.title || deckTitle || "AI Slides").trim() || "AI Slides";
+    deckTitle = String(titleOverride || deck.title || deckTitle || "Slides").trim() || "Slides";
     document.title = deckTitle;
 
     if (!deck.slides.length) {
@@ -621,14 +621,14 @@
       var fallbackSlides = rawDeck.split(/\n?=== SLIDE \d+ ===\n?/).filter(Boolean);
       deck = {
         deckHead: "",
-        title: titleOverride || "AI Slides",
+        title: titleOverride || "Slides",
         slides: fallbackSlides.map(function (html, i) {
           return { index: i, raw: html, html: html, notes: "", title: "Slide " + (i + 1), isFullDoc: true };
         })
       };
     }
 
-    deckTitle = String(titleOverride || deck.title || "AI Slides").trim() || "AI Slides";
+    deckTitle = String(titleOverride || deck.title || "Slides").trim() || "Slides";
     document.title = deckTitle;
 
     if (deck.slides.length === 0) {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Editorial</title>
+<title>Visualization</title>
 <style>
   :root {
     --bar-bg: rgba(18, 20, 26, 0.78);
@@ -193,8 +193,8 @@
     <button id="stream-stop" type="button">Stop</button>
   </div>
   <iframe id="frame" src="editorial-sandbox.html" allow="fullscreen"></iframe>
-  <div id="toolbar" role="toolbar" aria-label="Editorial actions" hidden>
-    <span id="mode-badge">AI Report</span>
+  <div id="toolbar" role="toolbar" aria-label="Visualization actions" hidden>
+    <span id="mode-badge">Visualization</span>
     <span class="sep"></span>
     <button id="print-btn" type="button" aria-label="Print / Export PDF" title="Print / PDF">
       <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
@@ -217,7 +217,7 @@
     <div class="spinner" aria-hidden="true"></div>
     <span>Loading preview…</span>
   </div>
-  <div id="editorial-empty" hidden>This editorial preview has expired. Return to the document and generate it again.</div>
+  <div id="editorial-empty" hidden>This visualization preview has expired. Return to the document and generate it again.</div>
   <script src="src/design-primitives.js"></script>
   <script src="src/editorial-runtime.js"></script>
   <script src="src/editorial-page.js"></script>

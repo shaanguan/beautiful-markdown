@@ -89,7 +89,7 @@
 
   function extractEditorialTitle(raw, fallbackTitle) {
     var text = String(raw || "");
-    var fallback = String(fallbackTitle || "AI Report").trim() || "AI Report";
+    var fallback = String(fallbackTitle || "Visualization").trim() || "Visualization";
 
     var titleMatch = text.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
     if (titleMatch) {
@@ -177,13 +177,10 @@
     );
   }
 
-  function buildBaseCss(fontBaseUrl, editorialType) {
-    var isDashboard = editorialType === "dashboard";
-    var printRules = isDashboard
-      ? "@page{size:A4 landscape;margin:10mm;}\n" +
-        "@media print{html,body{print-color-adjust:exact;-webkit-print-color-adjust:exact;}.card,.kpi,.kpi-card,.chart-card,.panel{break-inside:avoid;page-break-inside:avoid;}}\n"
-      : "@page{size:A4 portrait;margin:14mm;}\n" +
-        "@media print{html,body{print-color-adjust:exact;-webkit-print-color-adjust:exact;}figure,table,pre,blockquote,.chart-card,.kpi-card,.callout{break-inside:avoid;page-break-inside:avoid;}}\n";
+  function buildBaseCss(fontBaseUrl) {
+    var printRules =
+      "@page{size:auto;margin:12mm;}\n" +
+      "@media print{html,body{print-color-adjust:exact;-webkit-print-color-adjust:exact;}figure,table,pre,blockquote,.card,.kpi,.kpi-card,.chart-card,.panel,.callout,.bm-card,.bm-kpi{break-inside:avoid;page-break-inside:avoid;}}\n";
 
     return buildFontFaceCss(fontBaseUrl) +
       "*,*::before,*::after{box-sizing:border-box;}\n" +
@@ -300,28 +297,31 @@
       "    }" +
       "  }}catch(e){console.warn('[Editorial] mermaid:',e);}\n" +
       "  if(RESTORE_SCROLL_Y>0){\n" +
-      "    requestAnimationFrame(function(){requestAnimationFrame(function(){try{window.scrollTo({top:RESTORE_SCROLL_Y,behavior:'instant'});}catch(_){try{window.scrollTo(0,RESTORE_SCROLL_Y);}catch(__){}}});});\n" +
+      "    requestAnimationFrame(function(){requestAnimationFrame(function(){try{window.scrollTo({top:RESTORE_SCROLL_Y,behavior:'instant'});}catch(_){try{window.scrollTo(0,RESTORE_SCROLL_Y);}catch(__){}}reportScroll(true);});});\n" +
       "  }\n" +
+      "  requestAnimationFrame(function(){reportScroll(true);});\n" +
       "}\n" +
       "if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',initTools,{once:true});}else{initTools();}\n" +
+      "window.addEventListener('load',function(){reportScroll(true);},{once:true});\n" +
       "window.addEventListener('message',function(e){\n" +
       "  if(e.source===window.parent&&e.data&&e.data.__bmCmd==='print'){\n" +
       "    requestAnimationFrame(function(){requestAnimationFrame(function(){try{window.print();}catch(_){}});});\n" +
       "  }\n" +
       "});\n" +
       "var lastScroll=0;\n" +
-      "function reportScroll(){\n" +
+      "function reportScroll(force){\n" +
       "  var now=Date.now();\n" +
-      "  if(now-lastScroll<80)return;\n" +
+      "  if(!force&&now-lastScroll<80)return;\n" +
       "  lastScroll=now;\n" +
       "  var el=document.documentElement;\n" +
       "  var scrollY=window.scrollY||el.scrollTop||0;\n" +
       "  var max=(el.scrollHeight||0)-(window.innerHeight||0);\n" +
+      "  var scrollable=max>120;\n" +
       "  var progress=max>0?Math.max(0,Math.min(1,scrollY/max)):0;\n" +
-      "  try{window.parent.postMessage({__bmEditorial:true,type:'scroll',progress:progress,scrollY:scrollY},'*');}catch(_){}\n" +
+      "  try{window.parent.postMessage({__bmEditorial:true,type:'scroll',progress:progress,scrollY:scrollY,scrollable:scrollable},'*');}catch(_){}\n" +
       "}\n" +
-      "window.addEventListener('scroll',reportScroll,{passive:true});\n" +
-      "window.addEventListener('resize',reportScroll,{passive:true});\n" +
+      "window.addEventListener('scroll',function(){reportScroll(false);},{passive:true});\n" +
+      "window.addEventListener('resize',function(){reportScroll(true);},{passive:true});\n" +
       "})();";
     return "<script id=\"bm-editorial-glue\">\n" + safeInlineScript(code) + "\n</script>";
   }
@@ -433,7 +433,7 @@
     // Clean dangling empty fence
     bodyContent = bodyContent.replace(/```[ \t]*$/, "").trim();
 
-    var title = extractEditorialTitle(text, fallbackTitle || "AI Report");
+    var title = extractEditorialTitle(text, fallbackTitle || "Visualization");
     var isDark = isDarkDocument(css + "\n" + text.slice(0, 1200));
     return {
       hasContent: bodyContent.length > 0,
@@ -447,25 +447,18 @@
   function buildStreamingShellDocument(options) {
     var opts = options || {};
     var dp = getDesignPrimitives();
-    var isWidget = !!opts.isWidget;
-    var editorialType = opts.editorialType === "dashboard" ? "dashboard" : "report";
+    var editorialType = "visualization";
     var fontBaseUrl = opts.fontBaseUrl || "";
-    var title = escapeHtml(opts.title || (isWidget ? "AI Visualizer" : (editorialType === "dashboard" ? "AI Dashboard" : "AI Report")));
+    var title = escapeHtml(opts.title || "Visualization");
     var cspMeta = dp ? dp.buildInnerSandboxCspMeta() : "";
-    var baseCss = isWidget
-      ? (buildFontFaceCss(fontBaseUrl) +
-          "*,*::before,*::after{box-sizing:border-box;}\n" +
-          "html,body{margin:0;padding:0;background:var(--bm-bg,#fff);color:var(--bm-ink,#18181b);font-family:var(--bm-font-sans,system-ui,sans-serif);}\n" +
-          "#bm-stream-root{padding:18px;}\n")
-      : buildBaseCss(fontBaseUrl, editorialType);
-    var primitivesCss = dp ? dp.buildDesignPrimitivesCss(opts.theme, { scope: isWidget ? "widget" : "editorial" }) : "";
+    var baseCss = buildBaseCss(fontBaseUrl, editorialType);
+    var primitivesCss = dp ? dp.buildDesignPrimitivesCss(opts.theme, { scope: "editorial" }) : "";
     var streamHelperCss =
       "[data-bm-streaming='1'] canvas,[data-bm-streaming='1'] .mermaid{min-height:140px;border-radius:10px;border:1px dashed var(--bm-border-strong,rgba(128,128,128,0.35));background:linear-gradient(90deg,rgba(128,128,128,0.06) 25%,rgba(128,128,128,0.13) 50%,rgba(128,128,128,0.06) 75%);background-size:200% 100%;animation:bm-shimmer 1.6s ease-in-out infinite;}\n" +
       "@keyframes bm-shimmer{0%{background-position:200% 0;}100%{background-position:-200% 0;}}\n";
     var idiomorphJs = safeInlineScript(opts.idiomorphJs || "");
     var patchScript =
       "(function(){\n" +
-      "  var IS_WIDGET=" + (isWidget ? "true" : "false") + ";\n" +
       "  var styleEl=document.getElementById('bm-stream-style');\n" +
       "  var rootEl=document.getElementById('bm-stream-root');\n" +
       "  var lastCss='';\n" +
@@ -491,10 +484,15 @@
       "      }\n" +
       "    }\n" +
       "  };\n" +
-      "  function postHeight(){\n" +
-      "    if(!IS_WIDGET)return;\n" +
-      "    var h=Math.max(120,Math.ceil(document.documentElement.scrollHeight||document.body.scrollHeight||0));\n" +
-      "    try{window.parent.postMessage({__bmWidgetInner:true,type:'resize',height:h},'*');}catch(_){}\n" +
+      "  var lastScroll=0;\n" +
+      "  function reportScroll(force){\n" +
+      "    var now=Date.now();if(!force&&now-lastScroll<80)return;lastScroll=now;\n" +
+      "    var el=document.documentElement;\n" +
+      "    var scrollY=window.scrollY||el.scrollTop||0;\n" +
+      "    var max=(el.scrollHeight||0)-(window.innerHeight||0);\n" +
+      "    var scrollable=max>120;\n" +
+      "    var progress=max>0?Math.max(0,Math.min(1,scrollY/max)):0;\n" +
+      "    try{window.parent.postMessage({__bmEditorial:true,type:'scroll',progress:progress,scrollY:scrollY,scrollable:scrollable},'*');}catch(_){}\n" +
       "  }\n" +
       "  function applyPatch(css,bodyHtml){\n" +
       "    if(typeof css==='string'&&css!==lastCss&&styleEl){lastCss=css;styleEl.textContent=css;}\n" +
@@ -505,29 +503,16 @@
       "        }else{rootEl.innerHTML=bodyHtml;}\n" +
       "      }catch(_){rootEl.innerHTML=bodyHtml;}\n" +
       "    }\n" +
-      "    if(IS_WIDGET)requestAnimationFrame(postHeight);\n" +
+      "    requestAnimationFrame(function(){reportScroll(true);});\n" +
       "  }\n" +
       "  window.addEventListener('message',function(e){\n" +
       "    if(e.source!==window.parent||!e.data||e.data.__bmStreamCmd!=='patch')return;\n" +
       "    applyPatch(e.data.css,e.data.bodyHtml);\n" +
       "  });\n" +
-      "  if(!IS_WIDGET){\n" +
-      "    var lastScroll=0;\n" +
-      "    function reportScroll(){\n" +
-      "      var now=Date.now();if(now-lastScroll<80)return;lastScroll=now;\n" +
-      "      var el=document.documentElement;\n" +
-      "      var scrollY=window.scrollY||el.scrollTop||0;\n" +
-      "      var max=(el.scrollHeight||0)-(window.innerHeight||0);\n" +
-      "      var progress=max>0?Math.max(0,Math.min(1,scrollY/max)):0;\n" +
-      "      try{window.parent.postMessage({__bmEditorial:true,type:'scroll',progress:progress,scrollY:scrollY},'*');}catch(_){}\n" +
-      "    }\n" +
-      "    window.addEventListener('scroll',reportScroll,{passive:true});\n" +
-      "    window.addEventListener('resize',reportScroll,{passive:true});\n" +
-      "  }else if(typeof ResizeObserver!=='undefined'&&rootEl){\n" +
-      "    new ResizeObserver(postHeight).observe(rootEl);\n" +
-      "  }\n" +
+      "  window.addEventListener('scroll',function(){reportScroll(false);},{passive:true});\n" +
+      "  window.addEventListener('resize',function(){reportScroll(true);},{passive:true});\n" +
       "  try{\n" +
-      "    window.parent.postMessage(IS_WIDGET?{__bmWidgetInner:true,type:'stream-shell-ready'}:{__bmEditorial:true,type:'stream-shell-ready'},'*');\n" +
+      "    window.parent.postMessage({__bmEditorial:true,type:'stream-shell-ready'},'*');\n" +
       "  }catch(_){}\n" +
       "})();";
 
@@ -551,7 +536,7 @@
   function compileEditorialDocument(options) {
     var opts = options || {};
     var mode = opts.mode === "extension" ? "extension" : "standalone";
-    var editorialType = opts.editorialType === "dashboard" ? "dashboard" : "report";
+    var editorialType = "visualization";
     var rawInput = String(opts.rawHtml || "");
     var dp = getDesignPrimitives();
 
@@ -568,7 +553,7 @@
       cleaned = dp.sanitizeGeneratedHtmlForSandbox(cleaned);
     }
 
-    var fallbackTitle = editorialType === "dashboard" ? "AI Dashboard" : "AI Report";
+    var fallbackTitle = "Visualization";
     var docTitle = String(opts.title || extractEditorialTitle(cleaned, fallbackTitle)).trim() || fallbackTitle;
     var isFullDoc = /^\s*(?:<!doctype\b|<html\b)/i.test(cleaned);
     var tools = detectEditorialTools(cleaned);

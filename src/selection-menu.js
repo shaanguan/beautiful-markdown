@@ -38,22 +38,12 @@
     { id: "kimi",     label: "Kimi",     url: "https://kimi.com" }
   ];
 
-  const VIZ_INTENTS = [
-    { id: "auto",      label: "Auto Visual" },
-    { id: "simulator", label: "Interactive Simulator" },
-    { id: "diagram",   label: "Flow / Architecture" },
-    { id: "compare",   label: "Compare / Matrix" }
-  ];
-
   // Mount registry: each reading column (main / split / bilingual-left)
   // registers its own root + thunks. The menu itself is a singleton.
   const mounted = [];
   let menuEl = null;
   let askWrapEl = null;
   let askSubEl = null;
-  let vizWrapEl = null;
-  let vizSubEl = null;
-  let vizBtnEl = null;
   let copyBtnEl = null;
   let editBtnEl = null;
   let askBtnEl = null;
@@ -179,10 +169,6 @@
     + "m460 0-50-110-110-50 110-50 50-110 50 110 110 50-110 50-50 110Z"
     + "m0-340-30-70-70-30 70-30 30-70 30 70 70 30-70 30-30 70Z"
   );
-  // auto_graph (filled) — interactive visualization affordance
-  const ICON_VISUALIZE = svgIcon(
-    "M120-200v-80h720v80H120Zm60-160-60-60 220-220 160 160 244-244-84-84h220v220l-84-84-300 300-160-160-156 156Z"
-  );
   // content_copy (filled)
   const ICON_COPY = svgIcon(
     "M360-240q-33 0-56.5-23.5T280-320v-480q0-33 23.5-56.5T360-880h360"
@@ -263,64 +249,11 @@
     });
     askWrapEl.addEventListener("mouseenter", () => {
       cancelHideSub();
-      if (vizSubEl) vizSubEl.hidden = true;
       askSubEl.hidden = false;
     });
     askWrapEl.addEventListener("mouseleave", scheduleHideSub);
     askSubEl.addEventListener("mouseenter", cancelHideSub);
     askSubEl.addEventListener("mouseleave", scheduleHideSub);
-
-    vizWrapEl = document.createElement("div");
-    vizWrapEl.className = "bsw-selection-menu-viz-wrap";
-
-    vizBtnEl = makeButton(
-      ICON_VISUALIZE + '<span class="bsw-selection-menu-label">Visualize</span>'
-      + '<span class="bsw-selection-menu-caret">▾</span>',
-      "bsw-selection-menu-btn"
-    );
-    vizBtnEl.title = "Generate interactive visual explainer (hover for modes)";
-    vizWrapEl.appendChild(vizBtnEl);
-
-    vizSubEl = document.createElement("div");
-    vizSubEl.className = "bsw-selection-menu-sub";
-    vizSubEl.hidden = true;
-    VIZ_INTENTS.forEach((intent) => {
-      const item = makeButton(intent.label, "bsw-selection-menu-sub-item");
-      item.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        visualizeAction(intent.id);
-      });
-      vizSubEl.appendChild(item);
-    });
-    vizWrapEl.appendChild(vizSubEl);
-
-    let hideVizTimer = 0;
-    const cancelHideViz = () => {
-      if (hideVizTimer) { clearTimeout(hideVizTimer); hideVizTimer = 0; }
-    };
-    const scheduleHideViz = () => {
-      cancelHideViz();
-      hideVizTimer = setTimeout(() => {
-        hideVizTimer = 0;
-        vizSubEl.hidden = true;
-      }, 180);
-    };
-    vizBtnEl.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      cancelHideViz();
-      vizSubEl.hidden = true;
-      visualizeAction("auto");
-    });
-    vizWrapEl.addEventListener("mouseenter", () => {
-      cancelHideViz();
-      if (askSubEl) askSubEl.hidden = true;
-      vizSubEl.hidden = false;
-    });
-    vizWrapEl.addEventListener("mouseleave", scheduleHideViz);
-    vizSubEl.addEventListener("mouseenter", cancelHideViz);
-    vizSubEl.addEventListener("mouseleave", scheduleHideViz);
 
     copyBtnEl = makeButton(
       ICON_COPY + '<span class="bsw-selection-menu-label">Copy</span>',
@@ -343,7 +276,6 @@
     });
 
     menuEl.appendChild(askWrapEl);
-    menuEl.appendChild(vizWrapEl);
     menuEl.appendChild(copyBtnEl);
     menuEl.appendChild(editBtnEl);
     document.body.appendChild(menuEl);
@@ -357,7 +289,6 @@
     if (!menuEl || menuEl.hidden) return;
     menuEl.hidden = true;
     if (askSubEl) askSubEl.hidden = true;
-    if (vizSubEl) vizSubEl.hidden = true;
     pending = null;
   }
 
@@ -473,50 +404,6 @@
     // Trim only outer newlines/whitespace so paste lands cleanly; preserve
     // intra-selection structure (lists / code fences / indentation).
     return slice.replace(/^\s+|\s+$/g, "") || fallback;
-  }
-
-  function surroundingContextFor(pendingCtx) {
-    if (!pendingCtx) return "";
-    const reg = pendingCtx.reg;
-    const shared = root.BaselineShared;
-    if (!reg || !shared || typeof shared.offsetForRangePoint !== "function") return "";
-    const md = typeof reg.opts.getMarkdown === "function" ? reg.opts.getMarkdown() : "";
-    if (!md) return "";
-    const sizer = getSizer(reg.rootEl);
-    if (!sizer) return "";
-    const a = shared.offsetForRangePoint(md, sizer, pendingCtx.anchorNode, pendingCtx.anchorOffset);
-    const f = shared.offsetForRangePoint(md, sizer, pendingCtx.focusNode, pendingCtx.focusOffset);
-    if (!(a && f && a.matched && f.matched && Number.isFinite(a.offset) && Number.isFinite(f.offset))) {
-      return "";
-    }
-    const start = Math.max(0, Math.min(a.offset, f.offset) - 1200);
-    const end = Math.min(md.length, Math.max(a.offset, f.offset) + 1200);
-    return md.slice(start, end);
-  }
-
-  function visualizeAction(intent) {
-    if (!pending) return;
-    const viz = root.BaselineInlineVisualizer;
-    if (!viz || typeof viz.open !== "function") {
-      showToast("Visualizer unavailable");
-      hideMenu();
-      return;
-    }
-    const selection = sourceSliceFor(pending) || pending.text;
-    const context = surroundingContextFor(pending);
-    const reg = pending.reg;
-    const docTitle = reg && typeof reg.opts.getName === "function" ? reg.opts.getName() : "";
-    const theme = root.BaselineDesignPrimitives && typeof root.BaselineDesignPrimitives.captureHostTheme === "function"
-      ? root.BaselineDesignPrimitives.captureHostTheme()
-      : null;
-    hideMenu();
-    viz.open({
-      selection,
-      context,
-      docTitle,
-      intent: intent || "auto",
-      theme
-    });
   }
 
   function copyAction() {

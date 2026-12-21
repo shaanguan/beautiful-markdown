@@ -8,9 +8,10 @@
 
   function createEditorialPill(onCancel, mode) {
     var modeLabels = {
-      slides: "AI Slides",
-      report: "AI Report",
-      dashboard: "AI Dashboard"
+      slides: "Slides",
+      visualization: "Visualization",
+      report: "Visualization",
+      dashboard: "Visualization"
     };
     var modeName = modeLabels[mode] || "";
     var baseLabel = modeName ? ("Generating " + modeName + "…") : "Generating…";
@@ -1375,7 +1376,7 @@
         data.slidesTitle = base;
         if (hostTheme) data.slidesTheme = hostTheme;
       } else {
-        data.editorialMode = mode === "dashboard" ? "dashboard" : "report";
+        data.editorialMode = "visualization";
         data.editorialTitle = base;
         if (hostTheme) data.editorialTheme = hostTheme;
       }
@@ -1383,8 +1384,8 @@
         chrome.runtime.sendMessage({ type: "openExtensionPage", page: page });
       });
       // Download via background and cache path
-      var folders = { slides: "AI Slides", report: "AI Report", dashboard: "AI Dashboard" };
-      var folder = folders[mode] || "AI Slides";
+      var folders = { slides: "Slides", visualization: "Visualization", report: "Visualization", dashboard: "Visualization" };
+      var folder = folders[mode] || "Slides";
       var dlFilename = "Beautiful Markdown/" + folder + "/" + base + ".html";
       chrome.runtime.sendMessage({
         type: "downloadEditorial",
@@ -1414,8 +1415,8 @@
       var hostTheme = root.BaselineDesignPrimitives && typeof root.BaselineDesignPrimitives.captureHostTheme === "function"
         ? root.BaselineDesignPrimitives.captureHostTheme()
         : null;
-      var modeNames = { slides: "AI Slides", report: "AI Report", dashboard: "AI Dashboard" };
-      var modeLabel = modeNames[m] || "AI";
+      var modeNames = { slides: "Slides", visualization: "Visualization", report: "Visualization", dashboard: "Visualization" };
+      var modeLabel = modeNames[m] || "Visualization";
 
       // Run AI via port; the background opens a live streaming preview tab immediately.
       return new Promise(function (resolve) {

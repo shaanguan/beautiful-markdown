@@ -657,30 +657,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     chrome.tabs.create({ url: chrome.runtime.getURL(rawPage.replace(/^\/+/, "")) });
     return;
   }
-  if (msg && msg.type === "loadWidgetAssets") {
-    if (!sender || sender.id !== chrome.runtime.id) {
-      sendResponse({ ok: false, error: "unauthorized sender" });
-      return;
-    }
-    const keys = Array.isArray(msg.keys) ? msg.keys : [];
-    loadWidgetAssetsByKeys(keys)
-      .then((assets) => sendResponse({ ok: true, assets }))
-      .catch((err) => sendResponse({ ok: false, error: errorMessage(err) }));
-    return true;
-  }
   if (msg && msg.type === "downloadEditorial") {
-    var safeFilename = sanitizeEditorialFilename(msg.filename, "editorial.html");
+    var safeFilename = sanitizeEditorialFilename(msg.filename, "visualization.html");
     var validCacheKey = isValidEditorialCacheKey(msg.cacheKey) ? msg.cacheKey : "";
     var rawHtml = String(msg.html || "");
     var isSlidesDl = SlidesRuntime && SlidesRuntime.looksLikeSlides(rawHtml, msg.editorialMode);
-    var safeBase = safeFilename.replace(/^.*\//, "").replace(/\.[^.]+$/, "").trim() || (isSlidesDl ? "AI Slides" : "AI Report");
+    var safeBase = safeFilename.replace(/^.*\//, "").replace(/\.[^.]+$/, "").trim() || (isSlidesDl ? "Slides" : "Visualization");
     if (isSlidesDl && !/<!--\s*BM_STANDALONE_SLIDES\s*-->/.test(rawHtml)) {
       rawHtml = SlidesRuntime.buildStandalonePlayerHtml(rawHtml, safeBase, msg.theme || null);
     } else if (!isSlidesDl && EditorialRuntime && !/<!--\s*BM_STANDALONE_EDITORIAL\s*-->/.test(rawHtml)) {
       rawHtml = EditorialRuntime.compileEditorialDocument({
         rawHtml: rawHtml,
         mode: "standalone",
-        editorialType: msg.editorialMode === "dashboard" ? "dashboard" : "report",
+        editorialType: "visualization",
         title: safeBase,
         theme: msg.theme || null
       });
@@ -763,61 +752,7 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name === "translator-session") handleSessionPort(port);
   if (port.name === "editorial-direct") handleEditorialPort(port);
   if (port.name === "editorial-stream") handleEditorialStreamSubscriber(port);
-  if (port.name === "inline-visualizer") handleVisualizerPort(port);
 });
-
-// ── Cached widget vendor loader (whitelisted keys only) ────────────
-const widgetAssetCache = new Map();
-const WIDGET_ASSET_SPECS = {
-  idiomorph: [["idiomorph", "vendor/idiomorph.min.js"]],
-  chart: [["chart", "vendor/chart.umd.min.js"]],
-  lucide: [["lucide", "vendor/lucide.min.js"]],
-  rough: [["rough", "vendor/rough.js"]],
-  mermaid: [["mermaid", "vendor/mermaid.min.js"]],
-  katex: [
-    ["katexJs", "vendor/katex.min.js"],
-    ["katexAutoRender", "vendor/katex-auto-render.min.js"],
-    ["katexCss", "vendor/katex.min.css", (css) => {
-      const base = chrome.runtime.getURL("vendor/katex-fonts/");
-      return css.replace(/url\((['"]?)fonts\//g, "url($1" + base);
-    }]
-  ],
-  hljs: [
-    ["hljsJs", "vendor/highlight.min.js"],
-    ["hljsDarkCss", "vendor/highlight-dark.min.css"],
-    ["hljsLightCss", "vendor/highlight-default.min.css"]
-  ]
-};
-
-async function fetchExtensionAssetText(relPath, transform) {
-  if (widgetAssetCache.has(relPath)) return widgetAssetCache.get(relPath);
-  const res = await fetch(chrome.runtime.getURL(relPath));
-  if (!res.ok) throw new Error("Failed to load asset: " + relPath);
-  let text = await res.text();
-  if (typeof transform === "function") text = transform(text);
-  widgetAssetCache.set(relPath, text);
-  return text;
-}
-
-async function loadWidgetAssetsByKeys(keys) {
-  const out = {};
-  const tasks = [];
-  for (let i = 0; i < keys.length; i++) {
-    const k = keys[i];
-    if (typeof k !== "string" || !Object.prototype.hasOwnProperty.call(WIDGET_ASSET_SPECS, k)) continue;
-    const entries = WIDGET_ASSET_SPECS[k];
-    for (let j = 0; j < entries.length; j++) {
-      const [outKey, relPath, transform] = entries[j];
-      tasks.push(
-        fetchExtensionAssetText(relPath, transform)
-          .then((txt) => { out[outKey] = txt; })
-          .catch((err) => { console.warn("[Baseline] widget asset error:", relPath, err); })
-      );
-    }
-  }
-  await Promise.all(tasks);
-  return out;
-}
 
 // ── Live editorial streaming hub ───────────────────────────────────
 const LIVE_STREAM_TTL_MS = 15 * 60 * 1000;
@@ -875,8 +810,8 @@ function wrapSlidesAsStandalone(raw, title, theme) {
 }
 
 function triggerEditorialDownload(stream, html) {
-  var folders = { slides: "AI Slides", report: "AI Report", dashboard: "AI Dashboard" };
-  var folder = folders[stream.mode] || "AI Slides";
+  var folders = { slides: "Slides", visualization: "Visualization", report: "Visualization", dashboard: "Visualization" };
+  var folder = folders[stream.mode] || "Slides";
   var dlFilename = "Beautiful Markdown/" + folder + "/" + stream.baseTitle + ".html";
   var dlHtml = stream.isSlides
     ? wrapSlidesAsStandalone(html, stream.baseTitle, stream.theme)
@@ -984,7 +919,7 @@ function handleEditorialPort(port) {
     pruneLiveEditorialStreams();
     var mode = msg.editorialMode || "slides";
     var isSlides = mode === "slides";
-    var edType = mode === "dashboard" ? "dashboard" : "report";
+    var edType = isSlides ? "slides" : "visualization";
     var base = String(msg.sourceName || "document")
       .replace(/\.[^.]+$/, "")
       .replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, "")
@@ -1104,110 +1039,6 @@ function handleEditorialPort(port) {
         try { stream.originPort.disconnect(); } catch (_) {}
       }
     });
-  });
-}
-
-// ── Inline AI Interactive Visualizer port ──────────────────────────
-function handleVisualizerPort(port) {
-  let cancelled = false;
-  let aborter = null;
-  let chunkTimer = 0;
-  let latestAccum = "";
-
-  port.onDisconnect.addListener(() => {
-    cancelled = true;
-    if (chunkTimer) { clearTimeout(chunkTimer); chunkTimer = 0; }
-    if (aborter) { try { aborter.abort(); } catch (_) {} }
-  });
-
-  port.onMessage.addListener((msg) => {
-    if (!msg) return;
-    if (msg.type === "cancel") {
-      cancelled = true;
-      if (chunkTimer) { clearTimeout(chunkTimer); chunkTimer = 0; }
-      if (aborter) { try { aborter.abort(); } catch (_) {} }
-      safePost(port, { type: "cancelled" });
-      return;
-    }
-    if (msg.type !== "startVisualize") return;
-
-    cancelled = false;
-    latestAccum = "";
-    const ctx = {
-      isCancelled: () => cancelled,
-      registerAborter: (a) => { aborter = a; }
-    };
-
-    const selection = String(msg.selection || "").trim();
-    if (!selection) {
-      safePost(port, { type: "error", message: "没有选中的内容" });
-      return;
-    }
-
-    loadEditorialPrompt("widget")
-      .then((systemPrompt) => {
-        if (cancelled) return;
-        const intent = String(msg.intent || "auto");
-        const themeHint = DesignPrimitives && msg.theme
-          ? (DesignPrimitives.buildThemePromptHint(msg.theme, "widget") + "\n\n")
-          : "";
-        const contextPart = msg.context
-          ? ("\n\n上下文参考（仅作理解，聚焦选中段落）：\n" + String(msg.context).slice(0, 2400))
-          : "";
-        const followUpPart = (msg.previousHtml && msg.followUp)
-          ? (
-              "\n\n用户基于上一版微组件提出迭代修改请求：\n" +
-              "「" + String(msg.followUp).slice(0, 600) + "」\n\n" +
-              "上一版源码（供保留优点并精准修改）：\n" + String(msg.previousHtml).slice(0, 12000)
-            )
-          : "";
-        const userPrompt =
-          "这是自动化一次性调用：不要提问、不要解释、不要使用 markdown 代码块包裹。\n" +
-          "请直接从 <!DOCTYPE html> 开始输出紧凑、精致、可即时交互的微组件 HTML（建议 100–280 行，严格遵循 <style> → 语义 HTML → 末尾 IIFE <script> 顺序）。\n" +
-          "目标交互意图 intent: " + intent + "\n" +
-          (msg.docTitle ? ("来源文档：" + String(msg.docTitle).slice(0, 120) + "\n") : "") +
-          themeHint +
-          "用户选中内容：\n---\n" + selection.slice(0, 6000) + "\n---" +
-          contextPart +
-          followUpPart;
-
-        return streamWithModel({
-          prompt: userPrompt,
-          systemPrompt: systemPrompt,
-          opts: msg.settings || {},
-          ctx: ctx,
-          temperature: 0.45,
-          inactivityTimeoutMs: 120_000,
-          onChunk: (_delta, accum) => {
-            latestAccum = accum;
-            if (!chunkTimer) {
-              chunkTimer = setTimeout(() => {
-                chunkTimer = 0;
-                if (cancelled) return;
-                safePost(port, { type: "chunk", text: latestAccum, chars: latestAccum.length });
-              }, 100);
-            }
-          }
-        });
-      })
-      .then((result) => {
-        if (chunkTimer) { clearTimeout(chunkTimer); chunkTimer = 0; }
-        if (cancelled || !result) return;
-        if (!result.success) {
-          safePost(port, { type: "error", message: errorMessage(result.error) || "图解生成失败" });
-          return;
-        }
-        let html = String(result.output || "");
-        if (EditorialRuntime && typeof EditorialRuntime.stripEditorialOutput === "function") {
-          html = EditorialRuntime.stripEditorialOutput(html);
-        }
-        safePost(port, { type: "done", text: html });
-      })
-      .catch((err) => {
-        if (chunkTimer) { clearTimeout(chunkTimer); chunkTimer = 0; }
-        if (cancelled) return;
-        safePost(port, { type: "error", message: errorMessage(err) || "图解生成失败" });
-      });
   });
 }
 
@@ -1347,9 +1178,9 @@ async function runTranslate({ markdown, settings }, port, ctx) {
 const editorialPromptCache = {};
 const EDITORIAL_PROMPT_FILES = {
   slides: "prompts/editorial-layout.md",
-  report: "prompts/editorial-report.md",
-  dashboard: "prompts/editorial-dashboard.md",
-  widget: "prompts/inline-visualizer.md"
+  visualization: "prompts/editorial-visualization.md",
+  report: "prompts/editorial-visualization.md",
+  dashboard: "prompts/editorial-visualization.md"
 };
 
 async function loadEditorialPrompt(mode) {
@@ -1367,10 +1198,9 @@ async function runEditorial({ markdown, settings, editorialMode, theme }, port, 
   const opts = settings || {};
   const mode = editorialMode || "slides";
   const isSlidesMode = mode === "slides";
-  const isDashboardMode = mode === "dashboard";
   const systemPrompt = await loadEditorialPrompt(mode);
   const themeHint = (DesignPrimitives && theme)
-    ? ("\n" + DesignPrimitives.buildThemePromptHint(theme, mode) + "\n")
+    ? ("\n" + DesignPrimitives.buildThemePromptHint(theme, isSlidesMode ? "slides" : "visualization") + "\n")
     : "";
   const userPrompt = isSlidesMode
     ? (
@@ -1378,24 +1208,19 @@ async function runEditorial({ markdown, settings, editorialMode, theme }, port, 
         "请直接从 === DECK === 开始输出（包含共享字体与 CSS），接着按顺序输出 === SLIDE 1 ===、=== SLIDE 2 === ... 每一页幻灯片。\n" +
         themeHint + "\n---\n\n" + markdown
       )
-    : isDashboardMode
-      ? (
-          "这是自动化一次性调用：不要提问、不要输出方案说明、不要使用 markdown 代码块包裹。\n" +
-          "请直接从 <!DOCTYPE html> 开始输出完整的交互式数据仪表盘 HTML 源码，确保所有筛选、搜索、排序与图表更新均真实可用且严禁编造数据。\n" +
-          themeHint + "\n---\n\n" + markdown
-        )
-      : (
-          "这是自动化一次性调用：不要提问、不要输出方案说明、不要使用 markdown 代码块包裹。\n" +
-          "请直接从 <!DOCTYPE html> 开始输出完整的出版级交互式报告 HTML 源码，保留原文全部深度内容且严禁编造数据。\n" +
-          themeHint + "\n---\n\n" + markdown
-        );
+    : (
+        "这是自动化一次性调用：不要提问、不要输出方案说明、不要使用 markdown 代码块包裹。\n" +
+        "请根据文档内容与信息密度，自动选择最合适的交互式可视化形态（出版级长文报告、12 栏 Bento 分析仪表盘，或混合形态），直接从 <!DOCTYPE html> 开始输出完整 HTML 源码。\n" +
+        "保留原文全部实质性深度，确保所有筛选、排序、图表与交互真实可用，且严禁编造数据。\n" +
+        themeHint + "\n---\n\n" + markdown
+      );
 
   const result = await streamWithModel({
     prompt: userPrompt,
     systemPrompt,
     opts,
     ctx,
-    temperature: isSlidesMode ? 0.65 : (isDashboardMode ? 0.45 : 0.55),
+    temperature: isSlidesMode ? 0.65 : 0.5,
     inactivityTimeoutMs: 180_000,
     onChunk: (_delta, accum) => {
       safePost(port, { type: "chunk", text: accum });

@@ -1,8 +1,7 @@
 /**
  * Shared Design System primitives, host theme capture, prompt hints,
  * and sandbox HTML/CSP sanitization helpers for Beautiful Markdown's
- * Intelligent UI surfaces (AI Slides, AI Report, AI Dashboard, and
- * inline AI Interactive Visualizer widgets).
+ * Slides and Visualization surfaces.
  *
  * UMD/IIFE — compatible with browser pages, content scripts,
  * MV3 Service Worker importScripts, and Node verification scripts.
@@ -366,10 +365,8 @@
     });
   }
 
-  function buildDesignPrimitivesCss(theme, opts) {
+  function buildDesignPrimitivesCss(theme) {
     var t = normalizeTheme(theme);
-    var options = opts && typeof opts === "object" ? opts : {};
-    var isWidget = options.scope === "widget";
     var css =
       ":root{\n" +
       "  color-scheme:" + t.mode + ";\n" +
@@ -399,9 +396,7 @@
       ".bm-grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}\n" +
       ".bm-grid-auto{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;}\n" +
       ".bm-split{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px;align-items:start;}\n" +
-      (isWidget
-        ? "@media(max-width:480px){.bm-grid-2,.bm-grid-3,.bm-split{grid-template-columns:1fr;}}\n"
-        : "@media(max-width:760px){.bm-grid-2,.bm-grid-3,.bm-split{grid-template-columns:1fr;}}\n") +
+      "@media(max-width:760px){.bm-grid-2,.bm-grid-3,.bm-split{grid-template-columns:1fr;}}\n" +
       ".bm-card{background:var(--bm-surface);border:1px solid var(--bm-border);border-radius:var(--bm-radius);padding:16px 18px;color:var(--bm-ink);}\n" +
       ".bm-panel{background:var(--bm-surface-2);border:1px solid var(--bm-border);border-radius:var(--bm-radius);padding:14px 16px;color:var(--bm-ink);}\n" +
       ".bm-callout{background:var(--bm-surface);border:1px solid var(--bm-border);border-left:3px solid var(--bm-border-strong);border-radius:var(--bm-radius);padding:12px 15px;font-size:0.94em;line-height:1.6;color:var(--bm-ink);}\n" +
@@ -453,19 +448,10 @@
   function buildThemePromptHint(theme, target) {
     if (!theme && !target) return "";
     var t = normalizeTheme(theme);
-    var head =
+    return (
       "当前阅读器主题参考：" + t.label + "（" + t.preset + " / " + t.mode +
       "）— bg " + t.bg + ", surface " + t.surface + ", ink " + t.ink +
-      ", muted " + t.muted + ", border " + t.border + ", accent " + t.accent + "。\n";
-    if (target === "widget") {
-      return (
-        head +
-        "运行时已预注入 `--bm-*` 主题变量与 `.bm-*` 语义原语（`.bm-card`、`.bm-panel`、`.bm-callout`、`.bm-grid-2/3`、`.bm-split`、`.bm-kpi`、`.bm-controls`、`.bm-field`、`.bm-slider`、`.bm-tabs`、`.bm-tab`、`.bm-btn`、`.bm-chip`、`.bm-table`、`.bm-badge`、`.bm-progress`）。\n" +
-        "请优先直接使用 `--bm-*` 与 `.bm-*` 让微组件与当前阅读页明暗模式自然融合，减少样板 CSS。"
-      );
-    }
-    return (
-      head +
+      ", muted " + t.muted + ", border " + t.border + ", accent " + t.accent + "。\n" +
       "运行时已预注入上述主题的 `--bm-*` 变量与零样板 `.bm-*` 原语（`.bm-card`、`.bm-kpi`、`.bm-grid-2/3`、`.bm-table`、`.bm-controls`、`.bm-slider`、`.bm-tabs`、`.bm-chip`、`.bm-callout`），" +
       "可按需直接复用以节省样式代码，也可自由覆盖以打造专属视觉气质。"
     );
