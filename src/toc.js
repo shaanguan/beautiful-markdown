@@ -163,6 +163,227 @@
     }, 1400);
   }
 
+  // Single shared flat status strip shown right below the Save button after a
+  // local save that yields a chrome.downloads ID. Mounted on document.body so
+  // overflow:auto split columns never clip it, while anchored dynamically to
+  // the clicked Save button / .bsw-doc-tools geometry.
+  const SAVE_PILL_DURATION_MS = 8000;
+  const SAVE_PILL_RESUME_MIN_MS = 2500;
+  let savePillEl = null;
+  let savePillOwner = null;
+  let savePillAnchor = null;
+  let savePillTimer = null;
+  let savePillRemoveTimer = null;
+  let savePillRemaining = SAVE_PILL_DURATION_MS;
+  let savePillStartedAt = 0;
+  let savePillKeyHandler = null;
+  let savePillDismissHandler = null;
+  let savePillResizeHandler = null;
+
+  function clearSavePillTimers() {
+    if (savePillTimer) {
+      clearTimeout(savePillTimer);
+      savePillTimer = null;
+    }
+    if (savePillRemoveTimer) {
+      clearTimeout(savePillRemoveTimer);
+      savePillRemoveTimer = null;
+    }
+  }
+
+  function detachSavePillDocListeners() {
+    if (savePillKeyHandler) {
+      document.removeEventListener("keydown", savePillKeyHandler);
+      savePillKeyHandler = null;
+    }
+    if (savePillDismissHandler) {
+      document.removeEventListener("bsw:panel-open", savePillDismissHandler);
+      document.removeEventListener("bsw:toolbar-open", savePillDismissHandler);
+      savePillDismissHandler = null;
+    }
+    if (savePillResizeHandler && typeof root.removeEventListener === "function") {
+      root.removeEventListener("resize", savePillResizeHandler);
+      savePillResizeHandler = null;
+    }
+  }
+
+  function clearSavePillAnchor() {
+    if (savePillAnchor && savePillAnchor.classList) {
+      savePillAnchor.classList.remove("bsw-has-save-status");
+    }
+    savePillAnchor = null;
+  }
+
+  function positionSaveStatusPill(pill, anchorEl) {
+    if (!pill || !anchorEl || typeof anchorEl.getBoundingClientRect !== "function") return;
+    const btnRect = anchorEl.getBoundingClientRect();
+    if (!btnRect || (btnRect.width === 0 && btnRect.height === 0)) return;
+    const toolsEl = typeof anchorEl.closest === "function" ? anchorEl.closest(".bsw-doc-tools") : null;
+    const toolsRect = toolsEl && typeof toolsEl.getBoundingClientRect === "function"
+      ? toolsEl.getBoundingClientRect()
+      : btnRect;
+    const vw = (typeof root.innerWidth === "number" && root.innerWidth > 0)
+      ? root.innerWidth
+      : (document.documentElement && document.documentElement.clientWidth) || 0;
+    const pad = 12;
+    const pillW = pill.offsetWidth || 172;
+    const toolsRight = toolsRect && toolsRect.right > 0 ? toolsRect.right : btnRect.right;
+    const rightBound = vw > 0
+      ? Math.min(vw - pad, toolsRight > 0 ? toolsRight : vw - pad)
+      : toolsRight;
+    const maxLeft = rightBound - pillW;
+    const left = Math.max(pad, Math.min(btnRect.left, maxLeft));
+    const top = Math.round(btnRect.bottom + 4);
+    pill.style.top = top + "px";
+    pill.style.left = Math.round(left) + "px";
+    pill.style.right = "auto";
+  }
+
+  function dismissSaveStatusPill(immediate, onlyOwner) {
+    if (onlyOwner && savePillOwner !== onlyOwner) return;
+    clearSavePillTimers();
+    detachSavePillDocListeners();
+    clearSavePillAnchor();
+    savePillOwner = null;
+    if (!savePillEl) return;
+    const el = savePillEl;
+    savePillEl = null;
+    if (immediate) {
+      el.remove();
+      return;
+    }
+    el.classList.remove("is-visible");
+    savePillRemoveTimer = setTimeout(() => {
+      savePillRemoveTimer = null;
+      if (el.parentNode) el.remove();
+    }, 180);
+  }
+
+  function startSavePillTimer(ms) {
+    if (savePillTimer) {
+      clearTimeout(savePillTimer);
+      savePillTimer = null;
+    }
+    savePillRemaining = ms;
+    savePillStartedAt = Date.now();
+    savePillTimer = setTimeout(() => {
+      savePillTimer = null;
+      dismissSaveStatusPill(false);
+    }, ms);
+  }
+
+  function pauseSavePillTimer() {
+    if (!savePillTimer) return;
+    clearTimeout(savePillTimer);
+    savePillTimer = null;
+    savePillRemaining = Math.max(
+      SAVE_PILL_RESUME_MIN_MS,
+      savePillRemaining - (Date.now() - savePillStartedAt)
+    );
+  }
+
+  function showSaveStatusPill(result, statusText, owner, anchorEl) {
+    dismissSaveStatusPill(true);
+    if (!document || !document.body) return;
+
+    const pill = document.createElement("div");
+    pill.id = "bsw-save-status";
+    pill.setAttribute("role", "status");
+    pill.setAttribute("aria-live", "polite");
+
+    const label = document.createElement("span");
+    label.className = "bsw-save-pill-label";
+    label.textContent = statusText;
+
+    const sep = document.createElement("span");
+    sep.className = "bsw-save-pill-sep";
+    sep.setAttribute("aria-hidden", "true");
+
+    const actionBtn = document.createElement("button");
+    actionBtn.type = "button";
+    actionBtn.className = "bsw-save-pill-action";
+    actionBtn.dataset.action = "reveal";
+    actionBtn.textContent =
+      (root.BaselineShared && typeof root.BaselineShared.getRevealInFolderLabel === "function")
+        ? root.BaselineShared.getRevealInFolderLabel()
+        : "在 Finder 中打开";
+    actionBtn.title = (result && (result.path || result.name)) || "";
+    actionBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (actionBtn.disabled) return;
+      actionBtn.disabled = true;
+      const toastAnchor = anchorEl || actionBtn;
+      Promise.resolve()
+        .then(() => root.BaselineShared.revealDownloadInFolder(result.downloadId))
+        .then(() => {
+          dismissSaveStatusPill(false);
+        })
+        .catch((err) => {
+          console.warn("[Baseline] reveal in folder failed:", err);
+          const missing = err && err.message === "file_missing";
+          showToast(toastAnchor, missing ? "文件已被移动或删除" : "无法打开文件夹");
+          dismissSaveStatusPill(false);
+        });
+    });
+
+    pill.appendChild(label);
+    pill.appendChild(sep);
+    pill.appendChild(actionBtn);
+
+    pill.addEventListener("mouseenter", pauseSavePillTimer);
+    pill.addEventListener("focusin", pauseSavePillTimer);
+    pill.addEventListener("mouseleave", () => {
+      if (savePillEl !== pill) return;
+      if (!pill.contains(document.activeElement)) {
+        startSavePillTimer(savePillRemaining);
+      }
+    });
+    pill.addEventListener("focusout", (ev) => {
+      if (savePillEl !== pill) return;
+      const next = ev && ev.relatedTarget;
+      if (next && pill.contains(next)) return;
+      const hovered = typeof pill.matches === "function" ? pill.matches(":hover") : false;
+      if (!hovered) startSavePillTimer(savePillRemaining);
+    });
+
+    savePillKeyHandler = (ev) => {
+      if (ev.key === "Escape") dismissSaveStatusPill(false);
+    };
+    savePillDismissHandler = () => {
+      dismissSaveStatusPill(false);
+    };
+    document.addEventListener("keydown", savePillKeyHandler);
+    document.addEventListener("bsw:panel-open", savePillDismissHandler);
+    document.addEventListener("bsw:toolbar-open", savePillDismissHandler);
+    if (typeof root.addEventListener === "function") {
+      savePillResizeHandler = () => {
+        if (savePillEl === pill) positionSaveStatusPill(pill, anchorEl);
+      };
+      root.addEventListener("resize", savePillResizeHandler);
+    }
+
+    document.body.appendChild(pill);
+    savePillEl = pill;
+    savePillOwner = owner || null;
+    savePillAnchor = anchorEl || null;
+    if (savePillAnchor && savePillAnchor.classList) {
+      savePillAnchor.classList.add("bsw-has-save-status");
+    }
+    positionSaveStatusPill(pill, anchorEl);
+    const revealPill = () => {
+      if (savePillEl === pill) {
+        positionSaveStatusPill(pill, anchorEl);
+        pill.classList.add("is-visible");
+      }
+    };
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(revealPill);
+    } else {
+      revealPill();
+    }
+    startSavePillTimer(SAVE_PILL_DURATION_MS);
+  }
+
   // ── TOC sidebar ────────────────────────────────────────────────────
 
   // Resolve the right scroll container for anchor jumps and scroll-spy.
@@ -605,6 +826,8 @@
       old.remove();
     }
 
+    const mountOwner = {};
+
     // Track elements added by THIS mount so destroy() only removes its own —
     // mountChrome is async, and a stale handle's destroy used to clear by
     // querying [data-action=...], which also nuked the freshly-mounted
@@ -624,32 +847,47 @@
     // Placed leftmost; dirty dot when edits are pending. Callers pass
     // hideSave=true when a local file is clean (disk still authoritative).
     let saveBtn = null;
+    let saveInFlight = false;
     if (opts && typeof opts.onSave === "function") {
       saveBtn = makeToolButton({
         action: "save",
         tooltip: opts.saveTooltip || "保存",
         svg: saveIcon(),
-        onClick: (ev) => {
-          const clickPoint = ev && typeof ev.clientX === "number" && ev.clientX > 0
-            ? { x: ev.clientX, y: ev.clientY }
-            : saveBtn;
+        onClick: () => {
+          if (saveInFlight) return;
+          saveInFlight = true;
+          closeAllMenus();
+          dismissSaveStatusPill(true);
           Promise.resolve()
             .then(() => opts.onSave())
             .then((result) => {
               saveBtn.classList.remove("is-dirty");
               const mode = result && result.mode;
-              const toast = mode === "download"
+              const statusText = mode === "download"
                 ? (opts.saveDownloadText || "已下载")
                 : (opts.saveDoneText || "已保存");
-              showToast(clickPoint, toast);
+              if (
+                result &&
+                typeof result.downloadId === "number" &&
+                result.downloadId > 0 &&
+                root.BaselineShared &&
+                typeof root.BaselineShared.revealDownloadInFolder === "function"
+              ) {
+                showSaveStatusPill(result, statusText, mountOwner, saveBtn);
+              } else {
+                showToast(saveBtn, statusText);
+              }
             })
             .catch((err) => {
-              if (err && (err.name === "AbortError" || /cancelled/i.test(err.message || ""))) {
+              if (err && (err.name === "AbortError" || /cancell?ed/i.test(err.message || ""))) {
                 return; // user dismissed Save As — no toast
               }
               console.warn("[Baseline] save failed:", err);
               const denied = err && /permission/i.test(err.message || "");
-              showToast(clickPoint, denied ? "未获得写入权限" : "保存失败");
+              showToast(saveBtn, denied ? "未获得写入权限" : "保存失败");
+            })
+            .finally(() => {
+              saveInFlight = false;
             });
         }
       });
@@ -938,6 +1176,7 @@
       }
     }
     const cleanupDocListeners = () => {
+      dismissSaveStatusPill(true, mountOwner);
       if (docClickHandler) document.removeEventListener("click", docClickHandler);
       if (docKeyHandler) document.removeEventListener("keydown", docKeyHandler);
       document.removeEventListener("bsw:panel-open", closeAllMenus);
@@ -960,8 +1199,8 @@
       document.addEventListener("click", docClickHandler);
       document.addEventListener("keydown", docKeyHandler);
       document.addEventListener("bsw:panel-open", closeAllMenus);
-      tools._bswDocActionsCleanup = cleanupDocListeners;
     }
+    tools._bswDocActionsCleanup = cleanupDocListeners;
 
     // Copy — raw markdown to clipboard.
     if (opts && typeof opts.onCopy === "function") {

@@ -281,89 +281,208 @@
     return `${base}.${useLang}.md`;
   }
 
-  function downloadViaExtension(text, filename) {
+  function makeAbortError() {
+    const err = new Error("save cancelled");
+    err.name = "AbortError";
+    return err;
+  }
+
+  function downloadViaExtension(text, filename, opts) {
+    const saveAs = !!(opts && opts.saveAs);
+    let safeName = sanitizeFilenamePart(filename, "document.md");
+    if (!/\.(md|markdown|mdown|mkd)$/i.test(safeName)) {
+      safeName = safeName + ".md";
+    }
     return new Promise((resolve, reject) => {
       let url;
       try {
-        url = URL.createObjectURL(new Blob([text || ""], { type: "text/markdown" }));
+        url = URL.createObjectURL(new Blob([text || ""], { type: "text/markdown;charset=utf-8" }));
       } catch (e) {
         reject(e);
         return;
       }
 
+      const revoke = () => {
+        try { URL.revokeObjectURL(url); } catch (_) {}
+      };
+
       chrome.downloads.download(
-        { url, filename, saveAs: false, conflictAction: "uniquify" },
+        { url, filename: safeName, saveAs, conflictAction: "uniquify" },
         (downloadId) => {
           if (chrome.runtime.lastError || !downloadId) {
-            try { URL.revokeObjectURL(url); } catch (_) {}
-            reject(new Error(
-              (chrome.runtime.lastError && chrome.runtime.lastError.message) ||
-              "Could not start download"
-            ));
+            revoke();
+            const errMsg = (chrome.runtime.lastError && chrome.runtime.lastError.message) ||
+              "Could not start download";
+            if (/cancell?ed/i.test(errMsg)) {
+              reject(makeAbortError());
+              return;
+            }
+            reject(new Error(errMsg));
             return;
           }
 
+          let settled = false;
+          const finishComplete = (item) => {
+            if (settled) return;
+            settled = true;
+            chrome.downloads.onChanged.removeListener(onChanged);
+            revoke();
+            if (!item || !item.filename) {
+              reject(new Error("Could not resolve downloaded file path"));
+              return;
+            }
+            resolve({ path: item.filename.replace(/\\/g, "/"), downloadId });
+          };
+          const finishInterrupted = (reason) => {
+            if (settled) return;
+            settled = true;
+            chrome.downloads.onChanged.removeListener(onChanged);
+            revoke();
+            if (reason === "USER_CANCELED") {
+              reject(makeAbortError());
+              return;
+            }
+            reject(new Error("Download interrupted"));
+          };
+
           const onChanged = (delta) => {
-            if (delta.id !== downloadId) return;
+            if (settled || delta.id !== downloadId) return;
             if (delta.state && delta.state.current === "complete") {
-              chrome.downloads.onChanged.removeListener(onChanged);
-              try { URL.revokeObjectURL(url); } catch (_) {}
               chrome.downloads.search({ id: downloadId }, (items) => {
-                const item = items && items[0];
-                if (!item || !item.filename) {
-                  reject(new Error("Could not resolve downloaded file path"));
-                  return;
-                }
-                resolve(item.filename.replace(/\\/g, "/"));
+                finishComplete(items && items[0]);
               });
             } else if (delta.state && delta.state.current === "interrupted") {
-              chrome.downloads.onChanged.removeListener(onChanged);
-              try { URL.revokeObjectURL(url); } catch (_) {}
-              reject(new Error("Download interrupted"));
+              if (delta.error && delta.error.current) {
+                finishInterrupted(delta.error.current);
+              } else {
+                chrome.downloads.search({ id: downloadId }, (items) => {
+                  finishInterrupted(items && items[0] && items[0].error);
+                });
+              }
             }
           };
           chrome.downloads.onChanged.addListener(onChanged);
+          // Guard against instant completion before onChanged attaches.
+          chrome.downloads.search({ id: downloadId }, (items) => {
+            const item = items && items[0];
+            if (!item) return;
+            if (item.state === "complete") finishComplete(item);
+            else if (item.state === "interrupted") finishInterrupted(item.error);
+          });
         }
       );
     });
   }
 
-  function downloadViaServiceWorker(text, filename) {
+  function downloadViaServiceWorker(text, filename, opts) {
     return new Promise((resolve, reject) => {
       chrome.runtime.sendMessage(
-        { type: "downloadMarkdown", text: text || "", filename },
+        {
+          type: "downloadMarkdown",
+          text: text || "",
+          filename,
+          saveAs: !!(opts && opts.saveAs)
+        },
         (resp) => {
           if (chrome.runtime.lastError) {
             reject(new Error(chrome.runtime.lastError.message));
+            return;
+          }
+          if (resp && resp.cancelled) {
+            reject(makeAbortError());
             return;
           }
           if (!resp || !resp.ok || !resp.path) {
             reject(new Error((resp && resp.error) || "Could not download file"));
             return;
           }
-          resolve(resp.path);
+          resolve({ path: resp.path, downloadId: resp.downloadId });
         }
       );
     });
+  }
+
+  function downloadMarkdownWithInfo(text, filename, opts) {
+    return location.protocol === "chrome-extension:"
+      ? downloadViaExtension(text, filename, opts)
+      : downloadViaServiceWorker(text, filename, opts);
   }
 
   // Save markdown to disk, then open the absolute path in a local editor.
   // Extension pages (viewer / open.html) call chrome.downloads directly;
   // content scripts route through the service worker (no downloads API).
   function downloadAndOpenInEditor(text, filename) {
-    const download = location.protocol === "chrome-extension:"
-      ? downloadViaExtension(text, filename)
-      : downloadViaServiceWorker(text, filename);
-    return download.then((path) => {
+    return downloadMarkdown(text, filename).then((path) => {
       openPathInEditor(path);
     });
   }
 
   // Plain download (no editor handoff). Same routing as downloadAndOpenInEditor.
   function downloadMarkdown(text, filename) {
-    return location.protocol === "chrome-extension:"
-      ? downloadViaExtension(text, filename)
-      : downloadViaServiceWorker(text, filename);
+    return downloadMarkdownWithInfo(text, filename, { saveAs: false }).then((info) => info.path);
+  }
+
+  function fileUrlFromLocalPath(path) {
+    if (!path) return "";
+    let normalized = String(path).replace(/\\/g, "/");
+    if (!normalized.startsWith("/")) normalized = "/" + normalized;
+    const encoded = encodeURI(normalized)
+      .replace(/#/g, "%23")
+      .replace(/\?/g, "%3F");
+    return "file://" + encoded;
+  }
+
+  function getRevealInFolderLabel() {
+    const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+    if (/Mac OS X|Macintosh/i.test(ua)) return "在 Finder 中打开";
+    if (/Windows/i.test(ua)) return "在资源管理器中打开";
+    return "在文件夹中打开";
+  }
+
+  function revealDownloadInFolder(downloadId) {
+    const id = Number(downloadId);
+    if (!Number.isInteger(id) || id <= 0) {
+      return Promise.reject(new Error("invalid downloadId"));
+    }
+    if (
+      location.protocol === "chrome-extension:" &&
+      typeof chrome !== "undefined" &&
+      chrome.downloads &&
+      typeof chrome.downloads.show === "function"
+    ) {
+      return new Promise((resolve, reject) => {
+        chrome.downloads.search({ id }, (items) => {
+          if (chrome.runtime.lastError) {
+            reject(new Error(chrome.runtime.lastError.message));
+            return;
+          }
+          const item = items && items[0];
+          if (!item || item.exists === false) {
+            reject(new Error("file_missing"));
+            return;
+          }
+          try {
+            chrome.downloads.show(id);
+            resolve(true);
+          } catch (err) {
+            reject(err);
+          }
+        });
+      });
+    }
+    return new Promise((resolve, reject) => {
+      chrome.runtime.sendMessage({ type: "showDownload", downloadId: id }, (resp) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+        if (!resp || !resp.ok) {
+          reject(new Error((resp && resp.error) || "reveal failed"));
+          return;
+        }
+        resolve(true);
+      });
+    });
   }
 
   // Decode a file:// tab URL pathname into a local path suitable for
@@ -1170,11 +1289,13 @@
   }];
 
   /**
-   * Unified save: write-back → Save As (picker) → download fallback.
-   * Must run from a user gesture (toolbar click) for permission + picker.
+   * Unified save: write-back (when a FileSystemFileHandle exists) →
+   * chrome.downloads (saveAs dialog on extension pages; default Downloads
+   * folder on content scripts so MV3 service-worker downloads never hit
+   * USER_CANCELED). Returns downloadId + path so the UI can reveal in Finder.
    *
    * @param {{ handle?: FileSystemFileHandle|null, text: string, suggestedName?: string }} opts
-   * @returns {Promise<{ mode: "writeback"|"saveas"|"download", handle?: FileSystemFileHandle, name?: string }>}
+   * @returns {Promise<{ mode: "writeback"|"saveas"|"download", handle?: FileSystemFileHandle, downloadId?: number, path?: string, name?: string }>}
    */
   async function saveMarkdownSmart(opts) {
     const text = (opts && opts.text) != null ? String(opts.text) : "";
@@ -1189,33 +1310,19 @@
       return { mode: "writeback", handle, name: handle.name || suggested };
     }
 
-    if (typeof window.showSaveFilePicker === "function") {
-      let newHandle;
-      try {
-        newHandle = await window.showSaveFilePicker({
-          suggestedName: suggested,
-          types: SAVE_PICKER_TYPES,
-          excludeAcceptAllOption: false
-        });
-      } catch (e) {
-        if (e && (e.name === "AbortError" || e.code === 20)) {
-          const err = new Error("save cancelled");
-          err.name = "AbortError";
-          throw err;
-        }
-        throw e;
-      }
-      if (!newHandle) throw new Error("no save handle");
-      await writeMarkdownToHandle(newHandle, text);
-      return {
-        mode: "saveas",
-        handle: newHandle,
-        name: newHandle.name || suggested
-      };
-    }
-
-    await downloadMarkdown(text, suggested);
-    return { mode: "download", name: suggested };
+    const isExtensionPage = location.protocol === "chrome-extension:";
+    const info = await downloadMarkdownWithInfo(text, suggested, {
+      saveAs: isExtensionPage
+    });
+    const resolvedName = info && info.path
+      ? (info.path.split("/").pop() || suggested)
+      : suggested;
+    return {
+      mode: isExtensionPage ? "saveas" : "download",
+      downloadId: info && info.downloadId,
+      path: info && info.path,
+      name: resolvedName
+    };
   }
 
   // ---- Document library -----------------------------------------------------
@@ -1757,6 +1864,9 @@
     buildEditFilename,
     downloadAndOpenInEditor,
     downloadMarkdown,
+    fileUrlFromLocalPath,
+    getRevealInFolderLabel,
+    revealDownloadInFolder,
     openMarkdownInEditTab,
     readEditScrollState,
     offsetForRenderedBlock,

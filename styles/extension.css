@@ -2693,22 +2693,31 @@ body.bsw-split-active #baseline-translate-panel,
   outline-offset: 1px;
 }
 
-/* Shared "Link copied" pill. Positioned by JS (fixed top/left = anchor
-   center top); CSS centers it horizontally and lifts above the anchor. */
+/* Shared transient toast ("已复制", "已保存", etc.). Positioned by JS (fixed
+   top/left = anchor center top). Flat paper-surface chip with 1px hairline
+   border and zero shadow so transient feedback never competes with content. */
 #baseline-toast {
   position: fixed;
   z-index: 2147483646;
   transform: translate(-50%, -100%);
-  background: #1f2228;
-  color: #e6edf3;
-  padding: 6px 10px;
+  background: var(--background-secondary, #f5f5f5);
+  background: color-mix(in srgb, var(--background-primary, #ffffff) 96%, var(--text-normal, #0f0f0f));
+  color: var(--text-normal, #0f0f0f);
+  border: 1px solid var(--background-modifier-border, #e6e6e6);
+  padding: 5px 9px;
   border-radius: 6px;
-  font: 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font: 12px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.18s ease, transform 0.18s ease;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.20);
+  box-shadow: none;
+}
+body.theme-dark #baseline-toast {
+  background: var(--background-secondary, #212121);
+  background: color-mix(in srgb, var(--background-primary, #262626) 93%, var(--text-normal, #d4d4d4));
+  color: var(--text-normal, #d4d4d4);
+  border-color: var(--background-modifier-border, #363636);
 }
 #baseline-toast.is-visible {
   opacity: 1;
@@ -2723,7 +2732,7 @@ body.bsw-split-active #baseline-translate-panel,
 }
 
 /* "Double click to edit" — 5s idle-hover hint over body content.
-   Positioned by JS (fixed left/top = near cursor). Tooltip-style
+   Positioned by JS (fixed left/top = near cursor). Flat paper-surface
    chip; non-interactive (pointer-events: none) so it never blocks
    the underlying click/selection. */
 .bsw-hover-hint {
@@ -2731,16 +2740,24 @@ body.bsw-split-active #baseline-translate-panel,
   z-index: 2147483646;
   left: 0;
   top: 0;
-  background: rgba(31, 34, 40, 0.94);
-  color: #e6edf3;
-  padding: 5px 9px;
-  border-radius: 6px;
-  font: 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--background-secondary, #f5f5f5);
+  background: color-mix(in srgb, var(--background-primary, #ffffff) 96%, var(--text-normal, #0f0f0f));
+  color: var(--text-muted, #757575);
+  border: 1px solid var(--background-modifier-border, #e6e6e6);
+  padding: 4px 8px;
+  border-radius: 5px;
+  font: 12px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.18s ease;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.20);
+  box-shadow: none;
+}
+body.theme-dark .bsw-hover-hint {
+  background: var(--background-secondary, #212121);
+  background: color-mix(in srgb, var(--background-primary, #262626) 93%, var(--text-normal, #d4d4d4));
+  color: var(--text-muted, #999999);
+  border-color: var(--background-modifier-border, #363636);
 }
 .bsw-hover-hint.is-visible {
   opacity: 1;
@@ -3042,19 +3059,22 @@ body.theme-dark .bsw-doc-tool:hover {
   pointer-events: none;
 }
 
-/* Tooltip — pure CSS pill anchored below the button. Centered horizontally
-   on the icon; appears on hover/focus with a small slide. */
+/* Tooltip — flat label chip anchored below the button. Uses the reading
+   surface tokens with a 1px hairline border and zero drop shadow so chrome
+   recedes behind the rendered Markdown content. */
 .bsw-doc-tool[data-tooltip]::after {
   content: attr(data-tooltip);
   position: absolute;
   top: calc(100% + 4px);
   left: 50%;
   transform: translate(-50%, -4px);
-  background: #1f2228;
-  color: #e6edf3;
-  padding: 4px 8px;
-  border-radius: 6px;
-  font: 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--background-primary, #ffffff);
+  color: var(--text-muted, #6e7681);
+  border: 1px solid var(--background-modifier-border, #e6e6e6);
+  box-shadow: none;
+  padding: 3px 7px;
+  border-radius: 4px;
+  font: 11.5px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
@@ -3064,6 +3084,13 @@ body.theme-dark .bsw-doc-tool:hover {
   transition-delay: 0s;
   z-index: 1;
 }
+body.theme-dark .bsw-doc-tool[data-tooltip]::after {
+  background: var(--background-secondary, #212121);
+  background: color-mix(in srgb, var(--background-primary, #262626) 93%, var(--text-normal, #d4d4d4));
+  color: var(--text-muted, #999999);
+  border-color: var(--background-modifier-border, #363636);
+  box-shadow: none;
+}
 .bsw-doc-tool[data-tooltip]:hover::after,
 .bsw-doc-tool[data-tooltip]:focus-visible::after {
   opacity: 1;
@@ -3071,6 +3098,11 @@ body.theme-dark .bsw-doc-tool:hover {
   /* 1s dwell before the tooltip appears — keeps the chrome quiet during
      pass-through, but still discoverable on intentional hover. */
   transition-delay: 1s;
+}
+/* Suppress the Save button tooltip while #bsw-save-status is anchored below it. */
+.bsw-doc-tool.bsw-has-save-status[data-tooltip]::after {
+  opacity: 0 !important;
+  transition-delay: 0s !important;
 }
 
 /* Width-mode dropdown — a borderless trigger button showing the current
@@ -3372,17 +3404,14 @@ body.theme-dark .bsw-toc-tick.is-active::before {
   right: calc(100% + 8px);
   top: 50%;
   transform: translate(4px, -50%);
-  /* Follow reading theme (same rule as selection menu), not a hardcoded dark chip. */
-  background: rgba(255, 255, 255, 0.96);
-  color: #1d1d1f;
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  box-shadow:
-    0 0.5px 1px rgba(0, 0, 0, 0.04),
-    0 2px 6px rgba(0, 0, 0, 0.05),
-    0 8px 20px rgba(0, 0, 0, 0.06);
-  padding: 4px 8px;
-  border-radius: 6px;
-  font: 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  /* Flat reading-surface chip matching .bsw-doc-tool tooltips. */
+  background: var(--background-primary, #ffffff);
+  color: var(--text-muted, #6e7681);
+  border: 1px solid var(--background-modifier-border, #e6e6e6);
+  box-shadow: none;
+  padding: 3px 7px;
+  border-radius: 4px;
+  font: 11.5px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   white-space: nowrap;
   max-width: 280px;
   overflow: hidden;
@@ -3394,13 +3423,11 @@ body.theme-dark .bsw-toc-tick.is-active::before {
   z-index: 6;
 }
 body.theme-dark .bsw-toc-tick[data-tooltip]::after {
-  background: rgba(36, 38, 44, 0.92);
-  color: #e6edf3;
-  border-color: rgba(255, 255, 255, 0.08);
-  box-shadow:
-    0 0.5px 1px rgba(0, 0, 0, 0.30),
-    0 2px 6px rgba(0, 0, 0, 0.32),
-    0 8px 20px rgba(0, 0, 0, 0.36);
+  background: var(--background-secondary, #212121);
+  background: color-mix(in srgb, var(--background-primary, #262626) 93%, var(--text-normal, #d4d4d4));
+  color: var(--text-muted, #999999);
+  border-color: var(--background-modifier-border, #363636);
+  box-shadow: none;
 }
 .bsw-toc-tick[data-tooltip]:hover::after,
 .bsw-toc-tick[data-tooltip]:focus-visible::after {
@@ -3896,38 +3923,49 @@ body.theme-dark .bsw-column-toc .bsw-toc-item:hover {
 
 #bsw-viewer-status {
   position: fixed;
-  bottom: 24px;
+  bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 6;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 16px;
-  background: rgba(0, 0, 0, 0.78);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 999px;
-  backdrop-filter: blur(12px);
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--background-secondary, #f5f5f5);
+  background: color-mix(in srgb, var(--background-primary, #ffffff) 96%, var(--text-normal, #0f0f0f));
+  color: var(--text-normal, #0f0f0f);
+  border: 1px solid var(--background-modifier-border, #e6e6e6);
+  border-radius: 6px;
+  box-shadow: none;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  font-size: 13px;
-  line-height: 1.2;
+  font-size: 12px;
+  line-height: 1.3;
   max-width: min(560px, calc(100vw - 32px));
+}
+body.theme-dark #bsw-viewer-status {
+  background: var(--background-secondary, #212121);
+  background: color-mix(in srgb, var(--background-primary, #262626) 93%, var(--text-normal, #d4d4d4));
+  color: var(--text-normal, #d4d4d4);
+  border-color: var(--background-modifier-border, #363636);
 }
 
 #bsw-viewer-status[hidden] { display: none; }
 
 #bsw-viewer-status.is-error {
+  color: #c9372c;
+  border-color: color-mix(in srgb, #c9372c 28%, var(--background-modifier-border, #e6e6e6));
+}
+body.theme-dark #bsw-viewer-status.is-error {
   color: #ff8a7a;
-  border-color: rgba(255, 138, 122, 0.25);
+  border-color: rgba(255, 138, 122, 0.28);
 }
 
 #bsw-viewer-status .bsw-viewer-status-icon {
   display: inline-flex;
-  width: 16px;
-  height: 16px;
-  flex: 0 0 16px;
-  color: var(--text-muted, #6e7681);
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  color: var(--text-muted, #757575);
 }
 #bsw-viewer-status.is-error .bsw-viewer-status-icon {
   color: currentColor;
@@ -3944,28 +3982,226 @@ body.theme-dark .bsw-column-toc .bsw-toc-item:hover {
 #bsw-viewer-status .bsw-viewer-status-label {
   flex: 1 1 auto;
   min-width: 0;
+  color: var(--text-muted, #757575);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+#bsw-viewer-status.is-error .bsw-viewer-status-label {
+  color: currentColor;
+}
 
 #bsw-viewer-status .bsw-viewer-status-action {
+  position: relative;
   flex: 0 0 auto;
   border: 0;
-  background: rgba(255, 255, 255, 0.15);
-  color: #fff;
+  background: transparent;
+  color: var(--text-normal, #0f0f0f);
   cursor: pointer;
   font: inherit;
-  font-size: 12px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  transition: background 0.12s ease;
+  font-weight: 500;
+  padding: 2px 5px;
+  margin: -2px -5px -2px 4px;
+  border-radius: 4px;
+  transition: background-color 0.12s ease;
+}
+#bsw-viewer-status .bsw-viewer-status-action::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1px;
+  height: 11px;
+  background: var(--background-modifier-border, #e6e6e6);
+  background: color-mix(in srgb, var(--text-normal, #0f0f0f) 16%, transparent);
+  pointer-events: none;
+}
+body.theme-dark #bsw-viewer-status .bsw-viewer-status-action {
+  color: var(--text-normal, #d4d4d4);
+}
+body.theme-dark #bsw-viewer-status .bsw-viewer-status-action::before {
+  background: var(--background-modifier-border, #363636);
+  background: color-mix(in srgb, var(--text-normal, #d4d4d4) 18%, transparent);
 }
 #bsw-viewer-status .bsw-viewer-status-action:hover {
-  background: rgba(255, 255, 255, 0.25);
+  background: var(--background-modifier-hover, rgba(0, 0, 0, 0.05));
+}
+body.theme-dark #bsw-viewer-status .bsw-viewer-status-action:hover {
+  background: var(--background-modifier-hover, rgba(255, 255, 255, 0.08));
 }
 #bsw-viewer-status.is-error .bsw-viewer-status-action {
   color: currentColor;
+}
+
+/* Post-save status strip — flat, content-first surface anchored right below
+   the Save button (coordinates refined dynamically in src/toc.js to track the
+   clicked toolbar across single-pane, split-pane, and expanded-TOC layouts). */
+#bsw-save-status {
+  position: fixed;
+  top: 52px;
+  right: 12px;
+  transform: translateY(-4px);
+  z-index: 2147483645;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--background-secondary, #f5f5f5);
+  background: color-mix(in srgb, var(--background-primary, #ffffff) 96%, var(--text-normal, #0f0f0f));
+  color: var(--text-normal, #0f0f0f);
+  border: 1px solid var(--background-modifier-border, #e6e6e6);
+  border-radius: 6px;
+  box-shadow: none;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 12px;
+  line-height: 1.3;
+  max-width: min(360px, calc(100vw - 24px));
+  user-select: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+#bsw-save-status.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+#bsw-save-status .bsw-save-pill-label {
+  color: var(--text-muted, #757575);
+  white-space: nowrap;
+}
+#bsw-save-status .bsw-save-pill-sep {
+  width: 1px;
+  height: 11px;
+  flex: 0 0 1px;
+  background: var(--background-modifier-border, #e6e6e6);
+  background: color-mix(in srgb, var(--text-normal, #0f0f0f) 16%, transparent);
+}
+#bsw-save-status .bsw-save-pill-action {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--text-normal, #0f0f0f);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 500;
+  padding: 2px 5px;
+  margin: -2px -5px;
+  border-radius: 4px;
+  white-space: nowrap;
+  transition: background-color 0.12s ease;
+}
+#bsw-save-status .bsw-save-pill-action:hover {
+  background: var(--background-modifier-hover, rgba(0, 0, 0, 0.05));
+}
+#bsw-save-status .bsw-save-pill-action:focus-visible {
+  outline: 1.5px solid var(--interactive-accent, #2241F4);
+  outline-offset: 1px;
+}
+body.theme-dark #bsw-save-status {
+  background: var(--background-secondary, #212121);
+  background: color-mix(in srgb, var(--background-primary, #262626) 93%, var(--text-normal, #d4d4d4));
+  color: var(--text-normal, #d4d4d4);
+  border-color: var(--background-modifier-border, #363636);
+}
+body.theme-dark #bsw-save-status .bsw-save-pill-label {
+  color: var(--text-muted, #999999);
+}
+body.theme-dark #bsw-save-status .bsw-save-pill-sep {
+  background: var(--background-modifier-border, #363636);
+  background: color-mix(in srgb, var(--text-normal, #d4d4d4) 18%, transparent);
+}
+body.theme-dark #bsw-save-status .bsw-save-pill-action {
+  color: var(--text-normal, #d4d4d4);
+}
+body.theme-dark #bsw-save-status .bsw-save-pill-action:hover {
+  background: var(--background-modifier-hover, rgba(255, 255, 255, 0.08));
+}
+
+/* Editorial generation status strip (created in src/baseline-surface.js) —
+   shares the same flat surface-matched language as #bsw-save-status. */
+#bsw-editorial-pill {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 99999;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--background-secondary, #f5f5f5);
+  background: color-mix(in srgb, var(--background-primary, #ffffff) 96%, var(--text-normal, #0f0f0f));
+  color: var(--text-normal, #0f0f0f);
+  border: 1px solid var(--background-modifier-border, #e6e6e6);
+  border-radius: 6px;
+  box-shadow: none;
+  font: 12px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  user-select: none;
+  transition: opacity 0.18s ease;
+}
+body.theme-dark #bsw-editorial-pill {
+  background: var(--background-secondary, #212121);
+  background: color-mix(in srgb, var(--background-primary, #262626) 93%, var(--text-normal, #d4d4d4));
+  color: var(--text-normal, #d4d4d4);
+  border-color: var(--background-modifier-border, #363636);
+}
+#bsw-editorial-pill.is-error {
+  color: #c9372c;
+  border-color: color-mix(in srgb, #c9372c 28%, var(--background-modifier-border, #e6e6e6));
+}
+body.theme-dark #bsw-editorial-pill.is-error {
+  color: #ff8a7a;
+  border-color: rgba(255, 138, 122, 0.28);
+}
+#bsw-editorial-pill .bsw-pill-spinner {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--background-modifier-border, #e6e6e6);
+  border-top-color: var(--text-muted, #757575);
+  border-radius: 50%;
+  animation: bsw-spin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+#bsw-editorial-pill .bsw-editorial-pill-label {
+  color: var(--text-muted, #757575);
+  white-space: nowrap;
+}
+#bsw-editorial-pill.is-error .bsw-editorial-pill-label {
+  color: currentColor;
+}
+#bsw-editorial-pill .bsw-editorial-pill-sep {
+  width: 1px;
+  height: 11px;
+  flex: 0 0 1px;
+  background: var(--background-modifier-border, #e6e6e6);
+  background: color-mix(in srgb, var(--text-normal, #0f0f0f) 16%, transparent);
+}
+body.theme-dark #bsw-editorial-pill .bsw-editorial-pill-sep {
+  background: var(--background-modifier-border, #363636);
+  background: color-mix(in srgb, var(--text-normal, #d4d4d4) 18%, transparent);
+}
+#bsw-editorial-pill .bsw-editorial-pill-action {
+  border: 0;
+  background: transparent;
+  color: var(--text-normal, #0f0f0f);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 500;
+  padding: 2px 5px;
+  margin: -2px -5px;
+  border-radius: 4px;
+  transition: background-color 0.12s ease;
+}
+body.theme-dark #bsw-editorial-pill .bsw-editorial-pill-action {
+  color: var(--text-normal, #d4d4d4);
+}
+#bsw-editorial-pill .bsw-editorial-pill-action:hover {
+  background: var(--background-modifier-hover, rgba(0, 0, 0, 0.05));
+}
+body.theme-dark #bsw-editorial-pill .bsw-editorial-pill-action:hover {
+  background: var(--background-modifier-hover, rgba(255, 255, 255, 0.08));
 }
 
 /* ──────────────────────────────────────────────────────────────
@@ -4122,6 +4358,8 @@ body.theme-dark .bsw-drop-badge {
   .bsw-toc-ruler,
   #baseline-toast,
   #bsw-viewer-status,
+  #bsw-save-status,
+  #bsw-editorial-pill,
   #bsw-md-hint,
   .bsw-doc-tools,
   .bsw-selection-menu,

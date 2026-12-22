@@ -9,35 +9,24 @@
   function createEditorialPill(onCancel) {
     var el = document.createElement("div");
     el.id = "bsw-editorial-pill";
-    el.style.cssText =
-      "position:fixed;bottom:24px;left:50%;transform:translateX(-50%);" +
-      "display:flex;align-items:center;gap:8px;padding:6px 14px;" +
-      "background:rgba(0,0,0,.82);color:#fff;border-radius:999px;" +
-      "font:12px/1.2 -apple-system,BlinkMacSystemFont,sans-serif;" +
-      "backdrop-filter:blur(12px);z-index:99999;user-select:none;" +
-      "transition:background .2s,opacity .2s;";
+    el.setAttribute("role", "status");
     var spinner = document.createElement("span");
     spinner.className = "bsw-pill-spinner";
-    spinner.style.cssText =
-      "width:14px;height:14px;border:2px solid rgba(255,255,255,.3);" +
-      "border-top-color:#fff;border-radius:50%;animation:bsw-spin .6s linear infinite;flex-shrink:0;";
     var label = document.createElement("span");
+    label.className = "bsw-editorial-pill-label";
     label.textContent = "Generating…";
+    var sep = document.createElement("span");
+    sep.className = "bsw-editorial-pill-sep";
+    sep.setAttribute("aria-hidden", "true");
     var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "bsw-editorial-pill-action";
     btn.textContent = "Cancel";
-    btn.style.cssText =
-      "border:0;background:rgba(255,255,255,.15);color:#fff;" +
-      "padding:3px 10px;border-radius:99px;cursor:pointer;font:inherit;";
     btn.addEventListener("click", onCancel);
     el.appendChild(spinner);
     el.appendChild(label);
+    el.appendChild(sep);
     el.appendChild(btn);
-    if (!document.getElementById("bsw-pill-keyframes")) {
-      var style = document.createElement("style");
-      style.id = "bsw-pill-keyframes";
-      style.textContent = "@keyframes bsw-spin{to{transform:rotate(360deg)}}";
-      document.head.appendChild(style);
-    }
     document.body.appendChild(el);
     var autoRemoveTimer = null;
     return {
@@ -48,9 +37,10 @@
       },
       error: function (msg) {
         spinner.style.display = "none";
+        sep.style.display = "none";
         btn.style.display = "none";
         label.textContent = msg || "生成失败";
-        el.style.background = "rgba(180,40,40,.85)";
+        el.classList.add("is-error");
         autoRemoveTimer = setTimeout(function () {
           if (el.parentNode) el.parentNode.removeChild(el);
         }, 4000);
@@ -716,6 +706,16 @@
       if (result && result.handle) {
         setColumnHandle(side, result.handle);
         recordRecentHandle(result.handle, result.name || name).catch(() => {});
+      } else if (
+        result &&
+        result.path &&
+        typeof shared.recordRecentUrl === "function" &&
+        typeof shared.fileUrlFromLocalPath === "function"
+      ) {
+        const fileUrl = shared.fileUrlFromLocalPath(result.path);
+        if (fileUrl) {
+          shared.recordRecentUrl(fileUrl, result.name || name).catch(() => {});
+        }
       }
       if (result && result.name && result.mode === "saveas") {
         if (side === "right") splitFileName = result.name;
