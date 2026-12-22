@@ -4233,16 +4233,20 @@ body.theme-dark .bsw-column-toc .bsw-toc-item:hover {
   }
   .bsw-content-wrap > .bsw-doc-tools {
     right: calc(14px + var(--bsw-switcher-width, 82px)) !important;
-    background: color-mix(in srgb, var(--background-primary, #fff) 82%, transparent);
-    backdrop-filter: blur(10px);
-    border-radius: 10px;
-    padding: 2px;
+    background: color-mix(in srgb, var(--background-primary, #ffffff) 96%, var(--text-normal, #1f2328));
+    border: 1px solid var(--background-modifier-border, rgba(15, 23, 42, 0.12));
+    backdrop-filter: none;
+    box-shadow: none;
+    border-radius: 6px;
+    padding: 1px;
   }
   #baseline-switcher .baseline-toggle-group {
-    background: color-mix(in srgb, var(--background-primary, #fff) 82%, transparent);
-    backdrop-filter: blur(10px);
-    border-radius: 10px;
-    padding: 2px;
+    background: color-mix(in srgb, var(--background-primary, #ffffff) 96%, var(--text-normal, #1f2328));
+    border: 1px solid var(--background-modifier-border, rgba(15, 23, 42, 0.12));
+    backdrop-filter: none;
+    box-shadow: none;
+    border-radius: 6px;
+    padding: 1px;
   }
   #baseline-switcher .baseline-toggle-group::before {
     display: none;
@@ -4250,16 +4254,20 @@ body.theme-dark .bsw-column-toc .bsw-toc-item:hover {
 }
 body.bsw-width-full .bsw-content-wrap > .bsw-doc-tools {
   right: calc(14px + var(--bsw-switcher-width, 82px));
-  background: color-mix(in srgb, var(--background-primary, #fff) 82%, transparent);
-  backdrop-filter: blur(10px);
-  border-radius: 10px;
-  padding: 2px;
+  background: color-mix(in srgb, var(--background-primary, #ffffff) 96%, var(--text-normal, #1f2328));
+  border: 1px solid var(--background-modifier-border, rgba(15, 23, 42, 0.12));
+  backdrop-filter: none;
+  box-shadow: none;
+  border-radius: 6px;
+  padding: 1px;
 }
 body.bsw-width-full #baseline-switcher .baseline-toggle-group {
-  background: color-mix(in srgb, var(--background-primary, #fff) 82%, transparent);
-  backdrop-filter: blur(10px);
-  border-radius: 10px;
-  padding: 2px;
+  background: color-mix(in srgb, var(--background-primary, #ffffff) 96%, var(--text-normal, #1f2328));
+  border: 1px solid var(--background-modifier-border, rgba(15, 23, 42, 0.12));
+  backdrop-filter: none;
+  box-shadow: none;
+  border-radius: 6px;
+  padding: 1px;
 }
 body.bsw-width-full #baseline-switcher .baseline-toggle-group::before {
   display: none;
@@ -4369,19 +4377,18 @@ body.bsw-width-full #baseline-switcher .baseline-toggle-group::before {
   gap: 9px;
   max-width: min(920px, calc(100vw - 32px));
   padding: 6px 8px 6px 12px;
-  background: var(--background-primary, #ffffff);
+  background: color-mix(in srgb, var(--background-primary, #ffffff) 96%, var(--text-normal, #1f2328));
   color: var(--text-normal, #1f2328);
-  border: 1px solid var(--background-modifier-border, rgba(15, 23, 42, 0.10));
-  border-radius: 999px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05),
-              0 8px 24px rgba(0, 0, 0, 0.09);
+  border: 1px solid var(--background-modifier-border, rgba(15, 23, 42, 0.12));
+  border-radius: 6px;
+  box-shadow: none;
+  backdrop-filter: none;
   font-family: var(--font-interface, var(--font-text, system-ui, sans-serif));
   transition: opacity 0.18s ease, transform 0.18s ease;
 }
 body.theme-dark #bsw-md-hint {
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35),
-              0 8px 24px rgba(0, 0, 0, 0.45);
+  border-color: var(--background-modifier-border, rgba(255, 255, 255, 0.12));
+  box-shadow: none;
 }
 
 #bsw-md-hint.is-leaving {
@@ -4446,7 +4453,7 @@ body.theme-dark #bsw-md-hint {
   font-size: 15px;
   line-height: 1;
   padding: 0;
-  border-radius: 999px;
+  border-radius: 4px;
   transition: color 0.12s ease, background-color 0.12s ease;
 }
 #bsw-md-hint .bsw-md-hint-close:hover {
@@ -4460,7 +4467,7 @@ body.theme-dark #bsw-md-hint .bsw-md-hint-close:hover {
 
 @media (max-width: 900px) {
   #bsw-md-hint {
-    border-radius: 14px;
+    border-radius: 6px;
     align-items: flex-start;
     padding: 9px 10px 9px 12px;
     width: min(520px, calc(100vw - 24px));
