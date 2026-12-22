@@ -456,12 +456,38 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true; // async sendResponse
   }
   if (msg && msg.type === "downloadMarkdown") {
-    downloadMarkdownToDisk(msg.text, msg.filename)
-      .then((path) => sendResponse({ ok: true, path }))
+    downloadMarkdownToDisk(msg.text, msg.filename, { saveAs: Boolean(msg.saveAs) })
+      .then((info) => sendResponse({ ok: true, path: info.path, downloadId: info.downloadId }))
       .catch((err) => sendResponse({
         ok: false,
+        cancelled: Boolean(err && err.name === "AbortError"),
         error: (err && err.message) || String(err)
       }));
+    return true;
+  }
+  if (msg && msg.type === "showDownload") {
+    const id = Number(msg.downloadId);
+    if (!Number.isInteger(id) || id <= 0) {
+      sendResponse({ ok: false, error: "invalid downloadId" });
+      return;
+    }
+    chrome.downloads.search({ id }, (items) => {
+      if (chrome.runtime.lastError) {
+        sendResponse({ ok: false, error: chrome.runtime.lastError.message });
+        return;
+      }
+      const item = items && items[0];
+      if (!item || item.exists === false) {
+        sendResponse({ ok: false, error: "file_missing" });
+        return;
+      }
+      try {
+        chrome.downloads.show(id);
+        sendResponse({ ok: true });
+      } catch (err) {
+        sendResponse({ ok: false, error: (err && err.message) || String(err) });
+      }
+    });
     return true;
   }
   if (msg && msg.type === "openEditTab") {
@@ -1725,44 +1751,83 @@ async function safeReadText(res) {
   try { return await res.text(); } catch (_) { return ""; }
 }
 
-function downloadMarkdownToDisk(text, filename) {
-  const safeName = String(filename || "document.md")
+function downloadMarkdownToDisk(text, filename, opts) {
+  const saveAs = !!(opts && opts.saveAs);
+  let safeName = String(filename || "document.md")
     .replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, "")
     .replace(/^\.+/, "")
     .trim() || "document.md";
+  if (!/\.(md|markdown|mdown|mkd)$/i.test(safeName)) {
+    safeName = safeName + ".md";
+  }
   const dataUrl =
     "data:text/markdown;charset=utf-8," + encodeURIComponent(text == null ? "" : text);
 
   return new Promise((resolve, reject) => {
     chrome.downloads.download(
-      { url: dataUrl, filename: safeName, saveAs: false, conflictAction: "uniquify" },
+      { url: dataUrl, filename: safeName, saveAs, conflictAction: "uniquify" },
       (downloadId) => {
         if (chrome.runtime.lastError || !downloadId) {
-          reject(new Error(
-            (chrome.runtime.lastError && chrome.runtime.lastError.message) ||
-            "Could not start download"
-          ));
+          const errMsg = (chrome.runtime.lastError && chrome.runtime.lastError.message) ||
+            "Could not start download";
+          if (/cancell?ed/i.test(errMsg)) {
+            const err = new Error("save cancelled");
+            err.name = "AbortError";
+            reject(err);
+            return;
+          }
+          reject(new Error(errMsg));
           return;
         }
 
+        let settled = false;
+        const finishComplete = (item) => {
+          if (settled) return;
+          settled = true;
+          chrome.downloads.onChanged.removeListener(onChanged);
+          if (!item || !item.filename) {
+            reject(new Error("Could not resolve downloaded file path"));
+            return;
+          }
+          resolve({ path: item.filename.replace(/\\/g, "/"), downloadId });
+        };
+        const finishInterrupted = (reason) => {
+          if (settled) return;
+          settled = true;
+          chrome.downloads.onChanged.removeListener(onChanged);
+          if (reason === "USER_CANCELED") {
+            const err = new Error("save cancelled");
+            err.name = "AbortError";
+            reject(err);
+            return;
+          }
+          reject(new Error("Download interrupted"));
+        };
+
         const onChanged = (delta) => {
-          if (delta.id !== downloadId) return;
+          if (settled || delta.id !== downloadId) return;
           if (delta.state && delta.state.current === "complete") {
-            chrome.downloads.onChanged.removeListener(onChanged);
             chrome.downloads.search({ id: downloadId }, (items) => {
-              const item = items && items[0];
-              if (!item || !item.filename) {
-                reject(new Error("Could not resolve downloaded file path"));
-                return;
-              }
-              resolve(item.filename.replace(/\\/g, "/"));
+              finishComplete(items && items[0]);
             });
           } else if (delta.state && delta.state.current === "interrupted") {
-            chrome.downloads.onChanged.removeListener(onChanged);
-            reject(new Error("Download interrupted"));
+            if (delta.error && delta.error.current) {
+              finishInterrupted(delta.error.current);
+            } else {
+              chrome.downloads.search({ id: downloadId }, (items) => {
+                finishInterrupted(items && items[0] && items[0].error);
+              });
+            }
           }
         };
         chrome.downloads.onChanged.addListener(onChanged);
+        // Guard against instant completion before onChanged attaches.
+        chrome.downloads.search({ id: downloadId }, (items) => {
+          const item = items && items[0];
+          if (!item) return;
+          if (item.state === "complete") finishComplete(item);
+          else if (item.state === "interrupted") finishInterrupted(item.error);
+        });
       }
     );
   });

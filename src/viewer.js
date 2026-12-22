@@ -413,6 +413,16 @@
         if (typeof shared.recordRecentHandle === "function") {
           shared.recordRecentHandle(result.handle, result.name || name).catch(() => {});
         }
+      } else if (
+        result &&
+        result.path &&
+        typeof shared.recordRecentUrl === "function" &&
+        typeof shared.fileUrlFromLocalPath === "function"
+      ) {
+        const fileUrl = shared.fileUrlFromLocalPath(result.path);
+        if (fileUrl) {
+          shared.recordRecentUrl(fileUrl, result.name || name).catch(() => {});
+        }
       }
       if (result && result.name && result.mode === "saveas") {
         rightFileName = result.name;
