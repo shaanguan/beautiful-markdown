@@ -58,7 +58,7 @@
   const PURIFY_OPTS = {
     ADD_ATTR: [
       "data-href", "data-alt", "data-tag", "target",
-      "src", "alt", "title", "width", "height", "dir"
+      "src", "alt", "title", "width", "height", "dir", "referrerpolicy"
     ],
     ADD_TAGS: ["mark", "sub", "sup"],
     ALLOWED_URI_REGEXP:
@@ -116,7 +116,7 @@
         const titleAttr = title
           ? ` title="${escapeAttr(title)}"`
           : "";
-        return `<img src="${src}" alt="${alt}"${titleAttr} loading="lazy" decoding="async">`;
+        return `<img src="${src}" alt="${alt}"${titleAttr} loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
       },
       // Custom code block renderer: tag mermaid, run highlight.js otherwise.
       code(code, infostring) {
@@ -211,10 +211,11 @@
   }
 
   function stripQuotes(s) {
-    if (s.length >= 2 &&
-      ((s[0] === '"' && s[s.length - 1] === '"') ||
-       (s[0] === "'" && s[s.length - 1] === "'"))) {
-      return s.slice(1, -1);
+    if (s.length >= 2 && s[0] === '"' && s[s.length - 1] === '"') {
+      return s.slice(1, -1).replace(/\\(["\\])/g, "$1");
+    }
+    if (s.length >= 2 && s[0] === "'" && s[s.length - 1] === "'") {
+      return s.slice(1, -1).replace(/''/g, "'");
     }
     return s;
   }

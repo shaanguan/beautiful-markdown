@@ -214,7 +214,7 @@ function registerAllMenus() {
       chrome.contextMenus.create({
         id: CLIP_PAGE_MENU_ID,
         title: "剪藏整页为 Markdown",
-        contexts: ["page"],
+        contexts: ["page", "link", "image", "frame", "video", "audio"],
         documentUrlPatterns: CLIP_URL_PATTERNS
       }, swallow);
       chrome.contextMenus.create({
@@ -252,11 +252,7 @@ function registerAllMenus() {
   }
 }
 
-async function handleClipClick(mode, tab, frameId) {
-  const tabId = tab.id;
-  const target = (mode === "selection" && typeof frameId === "number")
-    ? { tabId, frameIds: [frameId] }
-    : { tabId };
+async function runClipInTarget(target, mode) {
   await chrome.scripting.executeScript({
     target,
     files: ["vendor/clipper.js", "src/clipper.js"]
@@ -266,14 +262,39 @@ async function handleClipClick(mode, tab, frameId) {
     func: (m) => (self.__bswClip ? self.__bswClip(m) : null),
     args: [mode]
   });
-  const payload = results && results[0] && results[0].result;
+  return results && results[0] && results[0].result;
+}
+
+async function handleClipClick(mode, tab, frameId) {
+  const tabId = tab.id;
+  const isSubframeSelection = mode === "selection" && typeof frameId === "number" && frameId > 0;
+  const primaryTarget = isSubframeSelection ? { tabId, frameIds: [frameId] } : { tabId };
+
+  let payload = null;
+  let caughtErr = null;
+  try {
+    payload = await runClipInTarget(primaryTarget, mode);
+  } catch (err) {
+    caughtErr = err;
+    if (isSubframeSelection) {
+      try {
+        payload = await runClipInTarget({ tabId }, "page");
+        caughtErr = null;
+      } catch (retryErr) {
+        caughtErr = retryErr;
+      }
+    }
+  }
 
   let markdown, name;
   if (payload && payload.ok) {
     markdown = payload.markdown;
     name = payload.name;
   } else {
-    const reason = (payload && payload.error) || "unknown error";
+    const reason =
+      (payload && payload.error) ||
+      (caughtErr && (caughtErr.message || String(caughtErr))) ||
+      "unknown error";
     markdown = "# 剪藏失败\n\n> " + reason + "\n\n来源：" + (tab.url || "");
     name = "clip-failed.md";
   }
