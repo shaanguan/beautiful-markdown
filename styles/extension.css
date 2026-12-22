@@ -25,6 +25,12 @@
    a preset without a `color-scheme-X` class, e.g. Claude) is active.
    See the file header for the cascade analysis. */
 
+:root {
+  --bsw-topbar-height: 48px;
+  --bsw-toc-width: 256px;
+  --bsw-switcher-width: 82px;
+}
+
 body.theme-light {
   --background-primary: #ffffff;
   --background-primary-alt: #f5f5f5;
@@ -186,7 +192,7 @@ body.bsw-twopane-active .app-container {
 }
 
 .markdown-reading-view {
-  padding: 24px clamp(20px, 6vw, 80px) 64px;
+  padding: 56px clamp(20px, 6vw, 80px) 64px;
   max-width: 100%;
   min-height: 100vh;
   box-sizing: border-box;
@@ -205,6 +211,7 @@ body.bsw-twopane-active .app-container {
    placed at the click point (Direction 4). The text cursor on block
    padding / blank gutters advertises that "this is editable". */
 .markdown-preview-sizer {
+  position: relative;
   cursor: text;
 }
 
@@ -273,6 +280,7 @@ body.bsw-twopane-active .workspace-leaf-content > .view-content + .view-content 
    columns don't waste half the viewport on margins. The sizer's
    max-width still respects whatever non-twopane width was active. */
 body.bsw-twopane-active .markdown-reading-view {
+  padding-top: 12px;
   padding-left: clamp(16px, 2vw, 32px);
   padding-right: clamp(16px, 2vw, 32px);
 }
@@ -288,13 +296,13 @@ body.bsw-twopane-active .markdown-preview-sizer.markdown-preview-section {
    as single-pane, but scoped to each column). */
 body.bsw-twopane-active .view-content .bsw-column-toc {
   position: absolute;
-  top: 0;
+  top: var(--bsw-topbar-height);
   right: 0;
-  width: min(360px, 42vw);
-  height: 100%;
+  width: min(var(--bsw-toc-width), 38vw);
+  height: calc(100% - var(--bsw-topbar-height));
 }
 body.bsw-twopane-active .view-content.bsw-with-toc.bsw-toc-expanded > .bsw-content-wrap {
-  padding-right: min(360px, 42vw) !important;
+  padding-right: min(var(--bsw-toc-width), 38vw) !important;
 }
 body.bsw-twopane-active .view-content.bsw-with-toc.bsw-toc-expanded .bsw-doc-tools {
   right: auto !important;
@@ -1074,7 +1082,7 @@ body.bsw-twopane-active .bsw-content-wrap {
 }
 body.bsw-twopane-active .bsw-content-wrap > .bsw-doc-tools {
   position: sticky !important;
-  top: 12px !important;
+  top: 8px !important;
   /* doc-tools is appended AFTER reading-view by ensureToolsRow, so in
      flex order it lands at the column's bottom. order:-1 hoists it to
      the top so sticky has somewhere to actually stick from. */
@@ -1084,6 +1092,9 @@ body.bsw-twopane-active .bsw-content-wrap > .bsw-doc-tools {
   left: auto !important;
   margin: 0 12px 0 0 !important;
   z-index: 5;
+}
+body.bsw-twopane-active .workspace-leaf-content > .view-content:last-child .bsw-content-wrap > .bsw-doc-tools {
+  margin-right: calc(14px + var(--bsw-switcher-width, 82px) + 10px) !important;
 }
 
 /* Wikilink / tag / embed styling fallback (Baseline mostly covers it,
@@ -1543,6 +1554,149 @@ body.theme-dark .bsw-fm-link:hover {
   }
 }
 
+/* Wide-screen single-pane left-margin Properties rail.
+   ≥1320px without expanded TOC; ≥1400px even with 256px TOC expanded:
+   (1400 - 256 - 640)/2 = 252px left gutter >= 192px rail + 36px gap. */
+@media (min-width: 1320px) {
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content:not(.bsw-toc-expanded) .markdown-preview-view.markdown-rendered,
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content:not(.bsw-toc-expanded) .markdown-preview-sizer {
+    overflow: visible !important;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content:not(.bsw-toc-expanded) .markdown-preview-sizer > .bsw-fm-container {
+    position: absolute;
+    top: 6px;
+    right: calc(100% + 36px);
+    width: 192px;
+    margin: 0;
+    padding: 0;
+    border-bottom: 0;
+    z-index: 2;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content:not(.bsw-toc-expanded) .markdown-preview-sizer > .bsw-fm-container + :is(h1, h2) {
+    margin-top: 0 !important;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content:not(.bsw-toc-expanded) .bsw-fm-container:not([data-fm-user="collapsed"]) .bsw-fm-properties {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 0 0 0;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content:not(.bsw-toc-expanded) .bsw-fm-container:not([data-fm-user="collapsed"]) .bsw-fm-chevron {
+    transform: rotate(0deg);
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content:not(.bsw-toc-expanded) .bsw-fm-property {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+    max-width: 100%;
+    gap: 1px;
+    padding: 0;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content:not(.bsw-toc-expanded) .bsw-fm-property.bsw-fm-dup-title:not(:only-child) {
+    display: none;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content:not(.bsw-toc-expanded) .bsw-fm-key {
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    opacity: 0.78;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content:not(.bsw-toc-expanded) .bsw-fm-value {
+    width: 100%;
+    max-width: 100%;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content:not(.bsw-toc-expanded) .bsw-fm-property[data-fm-key="description"] .bsw-fm-value {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
+@media (min-width: 1400px) {
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content.bsw-toc-expanded .markdown-preview-view.markdown-rendered,
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content.bsw-toc-expanded .markdown-preview-sizer {
+    overflow: visible !important;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content.bsw-toc-expanded .markdown-preview-sizer > .bsw-fm-container {
+    position: absolute;
+    top: 6px;
+    right: calc(100% + 36px);
+    width: 192px;
+    margin: 0;
+    padding: 0;
+    border-bottom: 0;
+    z-index: 2;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content.bsw-toc-expanded .markdown-preview-sizer > .bsw-fm-container + :is(h1, h2) {
+    margin-top: 0 !important;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content.bsw-toc-expanded .bsw-fm-container:not([data-fm-user="collapsed"]) .bsw-fm-properties {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 0 0 0;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content.bsw-toc-expanded .bsw-fm-container:not([data-fm-user="collapsed"]) .bsw-fm-chevron {
+    transform: rotate(0deg);
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content.bsw-toc-expanded .bsw-fm-property {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+    max-width: 100%;
+    gap: 1px;
+    padding: 0;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content.bsw-toc-expanded .bsw-fm-property.bsw-fm-dup-title:not(:only-child) {
+    display: none;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content.bsw-toc-expanded .bsw-fm-key {
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    opacity: 0.78;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content.bsw-toc-expanded .bsw-fm-value {
+    width: 100%;
+    max-width: 100%;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  body:not(.bsw-twopane-active):not(.bsw-width-wide):not(.bsw-width-full):not(.bsw-open-chrome-hidden)
+    .view-content.bsw-toc-expanded .bsw-fm-property[data-fm-key="description"] .bsw-fm-value {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
 /* ── Editorial Callouts (.bsw-callout) ────────────────────────────
    Restrained architectural note cards: neutral paper surface + hairline
    frame + desaturated semantic icon/edge. Zero SaaS pastel rainbow. */
@@ -1869,8 +2023,9 @@ pre.mermaid {
 
 #baseline-switcher {
   position: fixed;
-  bottom: 20px;
-  right: 20px;
+  top: 8px;
+  right: 14px;
+  bottom: auto;
   z-index: 2147483647;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
                "Helvetica Neue", Arial, sans-serif;
@@ -1937,23 +2092,16 @@ pre.mermaid {
 
 #baseline-switcher.theme-light { color: var(--bsw-text); }
 
-/* Bottom-right toggle column (v1.4): three vertically-stacked toggles
-   reading top→bottom as [theme] / [translate] / [apikey]. The three
-   panels they own are mutually exclusive — opening one closes the
-   other two, and they all anchor against the toggle column so the
-   active panel reads as belonging to its button. */
+/* Top-right toggle strip: horizontal bare icons matching .bsw-doc-tools,
+   separated from document actions by a subtle left vertical hairline. */
 #baseline-switcher .baseline-toggle-group {
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: 2px;
-  padding: 4px;
+  padding: 0 0 0 11px;
   border: 0;
-  /* Liquid-Glass: capsule-ish container, gentler than the panels but
-     still meaningfully rounded. The chip surface (background + shadow)
-     is painted by ::before so we can fade only the chip while keeping
-     the icons themselves at full opacity. */
-  border-radius: 20px;
+  border-radius: 0;
   position: relative;
   z-index: 1;
   background: transparent;
@@ -1961,63 +2109,48 @@ pre.mermaid {
 #baseline-switcher .baseline-toggle-group::before {
   content: "";
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--bsw-panel-bg);
-  /* Resting state fades the chip surface to 30% with NO shadow, so it
-     barely competes with content; hover restores full presence + shadow.
-     Children (icons) stay at 100% opacity always. */
-  opacity: 0.3;
-  box-shadow: none;
-  transition: opacity 0.18s ease, box-shadow 0.18s ease;
-  pointer-events: none;
-  z-index: -1;
-}
-#baseline-switcher .baseline-toggle-group:hover::before,
-#baseline-switcher .baseline-toggle-group:focus-within::before {
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1px;
+  height: 16px;
+  background: var(--background-modifier-border, rgba(15, 23, 42, 0.12));
   opacity: 1;
-  box-shadow: var(--bsw-shadow-pill);
+  box-shadow: none;
+  pointer-events: none;
+}
+#baseline-switcher.theme-dark .baseline-toggle-group::before {
+  background: rgba(255, 255, 255, 0.14);
 }
 
-/* Toggle: bare icon — the column wrapper paints the chip background, so
-   each button stays a simple icon target. Hover paints a softer chip for
-   affordance. Active (panel-open) state highlights with the accent ring. */
+/* Toggle: bare icon sized identically to .bsw-doc-tool (34×34, radius 8px). */
 #baseline-switcher-toggle,
 #baseline-translate-toggle,
 #baseline-apikey-toggle {
-  width: 36px;
-  height: 36px;
-  /* Corner radii are tuned so the active-state background reads as
-     concentric with the toggle column's outer border-radius (20px) minus
-     its 4px padding = 16px at the column's top/bottom edges. Inner edges
-     stay small so the chip feels inset rather than capping each button. */
-  border-radius: 6px;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
   border: 0;
   background: transparent;
   color: var(--bsw-toggle-icon);
   cursor: default;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   transition: color 0.15s ease, background 0.15s ease, transform 0.15s ease;
 }
-#baseline-switcher .baseline-toggle-group > #baseline-switcher-toggle:first-child,
-#baseline-switcher .baseline-toggle-group > #baseline-translate-toggle:first-child,
-#baseline-switcher .baseline-toggle-group > #baseline-apikey-toggle:first-child {
-  border-top-left-radius: 16px;
-  border-top-right-radius: 16px;
-}
-#baseline-switcher .baseline-toggle-group > #baseline-switcher-toggle:last-child,
-#baseline-switcher .baseline-toggle-group > #baseline-translate-toggle:last-child,
-#baseline-switcher .baseline-toggle-group > #baseline-apikey-toggle:last-child {
-  border-bottom-left-radius: 16px;
-  border-bottom-right-radius: 16px;
-}
 #baseline-switcher-toggle:hover,
 #baseline-translate-toggle:hover,
 #baseline-apikey-toggle:hover {
-  background: transparent;
+  background: var(--background-modifier-hover, rgba(0, 0, 0, 0.05));
+  color: var(--bsw-toggle-icon-hover);
+}
+#baseline-switcher.theme-dark #baseline-switcher-toggle:hover,
+#baseline-switcher.theme-dark #baseline-translate-toggle:hover,
+#baseline-switcher.theme-dark #baseline-apikey-toggle:hover {
+  background: var(--background-modifier-hover, rgba(255, 255, 255, 0.06));
+  color: var(--bsw-toggle-icon-hover);
 }
 #baseline-switcher-toggle:active,
 #baseline-translate-toggle:active,
@@ -2041,38 +2174,28 @@ pre.mermaid {
   cursor: default;
 }
 
-/* Panels: rounded corners, subtle elevation, tight padding. All three
-   panels anchor to the right of the toggle column (right: 52px) so they
-   open to the LEFT of the buttons — that way the active button stays
-   visible alongside its panel. They're mutually exclusive, so the bottom
-   anchor is shared. */
+/* Panels open downward from the top-right toggle strip. */
 #baseline-switcher-panel,
 #baseline-translate-panel,
 #baseline-apikey-panel {
   position: absolute;
-  /* 8px clearance to the LEFT of the 44px-wide toggle column. */
-  right: 56px;
-  bottom: 0;
+  top: calc(100% + 8px);
+  right: 0;
+  bottom: auto;
   width: 304px;
-  max-height: 72vh;
+  max-height: calc(100vh - 72px);
   overflow-y: auto;
   background: var(--bsw-panel-bg);
   border: 1px solid var(--bsw-panel-border);
-  /* Apple Liquid-Glass-style large corner radius. The container is small
-     (304px wide) so 24px reads as generous without becoming a pill. */
-  border-radius: 24px;
+  border-radius: 14px;
   padding: 12px;
   box-shadow: var(--bsw-shadow-panel);
   box-sizing: border-box;
   color: var(--bsw-text);
 }
-/* The API Key panel content (provider segmented control + 2 fields + source
-   language picker + actions) is short and predictable; let it grow to its
-   natural height instead of locking a max-height + scroll. The user pinned
-   "no scroll on this panel". */
 #baseline-apikey-panel {
-  max-height: none;
-  overflow: visible;
+  max-height: calc(100vh - 72px);
+  overflow-y: auto;
 }
 #baseline-switcher-panel[hidden],
 #baseline-translate-panel[hidden],
@@ -3170,10 +3293,10 @@ body.theme-dark .bsw-selection-menu-sub-item:active {
      1. `.bsw-toc-ruler` — always-visible vertical tick column,
         viewport-vertically-centered on the right edge. One short bar
         per heading; bar length encodes outline tier.
-     2. `.bsw-column-toc` — the 360px panel. Hidden by default
+     2. `.bsw-column-toc` — the 256px panel. Hidden by default
         (off-screen via translateX(100%)). When the user clicks a tick,
         .view-content gets .bsw-toc-expanded which (a) slides the
-        panel in and (b) reserves padding-right:360px on the content
+        panel in and (b) reserves padding-right:256px on the content
         wrapper so the article reflows narrower instead of being
         covered. Panel inherits the page background — no border, no
         shadow — so it reads as the same surface as the article. */
@@ -3187,18 +3310,20 @@ body.theme-dark .bsw-selection-menu-sub-item:active {
   transition: padding-right 0.22s ease;
 }
 .view-content.bsw-with-toc.bsw-toc-expanded > .bsw-content-wrap {
-  padding-right: 360px;
+  padding-right: var(--bsw-toc-width);
 }
 
 .bsw-column-toc {
+  box-sizing: border-box;
   position: fixed;
-  top: 0;
+  top: var(--bsw-topbar-height);
   right: 0;
-  width: 360px;
-  height: 100vh;
+  width: var(--bsw-toc-width);
+  height: calc(100vh - var(--bsw-topbar-height));
   z-index: 4;
   background: transparent;
   border: 0;
+  border-left: 1px solid rgba(15, 23, 42, 0.06);
   color: var(--text-muted, #6e7681);
   font-family: var(--font-interface, var(--font-text, -apple-system, BlinkMacSystemFont,
                "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif));
@@ -3208,35 +3333,33 @@ body.theme-dark .bsw-selection-menu-sub-item:active {
   pointer-events: none;
   transition: transform 0.22s ease;
 }
+body.theme-dark .bsw-column-toc {
+  border-left-color: rgba(255, 255, 255, 0.07);
+}
 .view-content.bsw-with-toc.bsw-toc-expanded .bsw-column-toc {
   transform: translateX(0);
   pointer-events: auto;
 }
 
-/* Doc-tools row — fixed top-right strip holding edit / copy / swap.
-   Shifts left in lockstep with the panel slide-in so the group sits
-   at the panel's left edge when the TOC is expanded. */
+/* Doc-tools row — fixed top-right strip sitting immediately left of
+   #baseline-switcher regardless of TOC state or viewport width. */
 .bsw-content-wrap > .bsw-doc-tools {
   position: fixed;
-  top: 12px;
-  right: 12px;
+  top: 8px;
+  right: calc(14px + var(--bsw-switcher-width, 82px) + 10px);
   z-index: 5;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  transition: right 0.22s ease;
-}
-.view-content.bsw-with-toc.bsw-toc-expanded .bsw-doc-tools {
-  right: 372px;
 }
 
 /* Individual tool button — naked icon, no chrome by default. Hover paints
    a subtle pill so the click target is discoverable without competing
-   with content. */
+   with content. Sized identically to #baseline-switcher toggles (34×34). */
 .bsw-doc-tool {
   position: relative;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   border: 0;
   background: transparent;
   color: var(--text-muted, #6e7681);
@@ -3942,12 +4065,12 @@ body.bsw-edit-page.bsw-width-full .bsw-edit-shell {
 /* Inherits the page background — no border, no panel fill — so the TOC
    reads as one surface with the article. */
 .bsw-column-toc .bsw-toc-panel {
-  width: 360px;
+  width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  padding: 16px 12px 16px 24px;
+  padding: 10px 14px 20px 18px;
 }
 
 .bsw-column-toc .bsw-toc-header {
@@ -4015,50 +4138,38 @@ body.theme-dark .bsw-column-toc .bsw-toc-close:hover {
    darker = closer to the page's outline root. */
 .bsw-column-toc .bsw-toc-item {
   display: block;
-  /* Bug fix: line-height 1.4 + padding 6px was clipping CJK descenders
-     because the box was barely tall enough to contain the rendered glyph
-     box. Bumping both gives the text breathing room. */
-  padding: 6px 10px;
-  line-height: 1.5;
+  padding: 5px 8px;
+  line-height: 1.48;
   text-decoration: none;
   border-radius: 6px;
-  /* Wrap long headings instead of ellipsifying — at 360px we have
-     enough horizontal room for two lines, and CJK headings frequently
-     exceed the single-line cap. word-break keeps unbroken Latin tokens
-     from blowing out the panel width. */
   white-space: normal;
   overflow-wrap: anywhere;
   word-break: break-word;
   transition: background 0.12s ease, color 0.12s ease;
 }
 
-/* Level gradient. The pattern is: each step down drops 0.5–1px of size,
-   one weight tier, and one color tier — so the eye can rank items
-   without reading them. Fallbacks deliberately set explicit hex
-   instead of trusting --text-muted / --text-faint, which some themes
-   leave too light to read against a white panel. */
 .bsw-column-toc .bsw-toc-item[data-level="1"] {
-  padding-left: 10px;
-  font-size: 14px;
+  padding-left: 8px;
+  font-size: 13px;
   font-weight: 650;
   color: var(--text-normal, #16191d);
   letter-spacing: -0.005em;
 }
 .bsw-column-toc .bsw-toc-item[data-level="2"] {
-  padding-left: 22px;
-  font-size: 13px;
+  padding-left: 16px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--text-normal, #2f343a);
 }
 .bsw-column-toc .bsw-toc-item[data-level="3"] {
-  padding-left: 36px;
-  font-size: 12.5px;
+  padding-left: 26px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--text-muted, #5a6168);
 }
 .bsw-column-toc .bsw-toc-item[data-level="4"] {
-  padding-left: 50px;
-  font-size: 12px;
+  padding-left: 36px;
+  font-size: 11.5px;
   font-weight: 400;
   color: var(--text-faint, #7a818a);
 }
@@ -4109,7 +4220,7 @@ body.theme-dark .bsw-column-toc .bsw-toc-item:hover {
 .bsw-column-toc .bsw-toc-list { scrollbar-width: none; }
 .bsw-column-toc .bsw-toc-list::-webkit-scrollbar { display: none; }
 
-/* Phone-narrow viewports: hide both the ruler and the panel — a 360px
+/* Phone-narrow viewports: hide both the ruler and the panel — a 256px
    panel would smother the column at this width. Edit + copy stay visible
    (they're not tied to the TOC). */
 @media (max-width: 900px) {
@@ -4120,6 +4231,38 @@ body.theme-dark .bsw-column-toc .bsw-toc-item:hover {
   .view-content.bsw-with-toc.bsw-toc-expanded > .bsw-content-wrap {
     padding-right: 0 !important;
   }
+  .bsw-content-wrap > .bsw-doc-tools {
+    right: calc(14px + var(--bsw-switcher-width, 82px)) !important;
+    background: color-mix(in srgb, var(--background-primary, #fff) 82%, transparent);
+    backdrop-filter: blur(10px);
+    border-radius: 10px;
+    padding: 2px;
+  }
+  #baseline-switcher .baseline-toggle-group {
+    background: color-mix(in srgb, var(--background-primary, #fff) 82%, transparent);
+    backdrop-filter: blur(10px);
+    border-radius: 10px;
+    padding: 2px;
+  }
+  #baseline-switcher .baseline-toggle-group::before {
+    display: none;
+  }
+}
+body.bsw-width-full .bsw-content-wrap > .bsw-doc-tools {
+  right: calc(14px + var(--bsw-switcher-width, 82px));
+  background: color-mix(in srgb, var(--background-primary, #fff) 82%, transparent);
+  backdrop-filter: blur(10px);
+  border-radius: 10px;
+  padding: 2px;
+}
+body.bsw-width-full #baseline-switcher .baseline-toggle-group {
+  background: color-mix(in srgb, var(--background-primary, #fff) 82%, transparent);
+  backdrop-filter: blur(10px);
+  border-radius: 10px;
+  padding: 2px;
+}
+body.bsw-width-full #baseline-switcher .baseline-toggle-group::before {
+  display: none;
 }
 
 /* ──────────────────────────────────────────────────────────────
@@ -4208,98 +4351,133 @@ body.theme-dark .bsw-column-toc .bsw-toc-item:hover {
 }
 
 /* ──────────────────────────────────────────────────────────────
-   First-run hint card
+   First-run hint pill
    ──────────────────────────────────────────────────────────────
-   Bottom-left dismissible card shown on the first .md viewer open
-   (file:// only). Sits clear of the switcher (bottom-right) and
-   the TOC toggle (top-right). Auto-removed after click; flag is
+   Bottom-centered dismissible slim pill shown on the first .md
+   viewer open (file:// only). Auto-removed after click; flag is
    persisted to chrome.storage.sync so it never reappears. */
 
 #bsw-md-hint {
+  box-sizing: border-box;
   position: fixed;
-  left: 20px;
-  bottom: 20px;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
   z-index: 6;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 28px;
-  max-width: 400px;
-  padding: 14px;
-  padding-right: 38px;
+  gap: 9px;
+  max-width: min(920px, calc(100vw - 32px));
+  padding: 6px 8px 6px 12px;
   background: var(--background-primary, #ffffff);
   color: var(--text-normal, #1f2328);
-  border: 1px solid var(--background-modifier-border, rgba(0, 0, 0, 0.10));
-  border-radius: 10px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06),
-              0 12px 32px rgba(0, 0, 0, 0.12);
-  font-family: var(--font-text, system-ui, sans-serif);
+  border: 1px solid var(--background-modifier-border, rgba(15, 23, 42, 0.10));
+  border-radius: 999px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05),
+              0 8px 24px rgba(0, 0, 0, 0.09);
+  font-family: var(--font-interface, var(--font-text, system-ui, sans-serif));
   transition: opacity 0.18s ease, transform 0.18s ease;
 }
 body.theme-dark #bsw-md-hint {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.40),
-              0 12px 32px rgba(0, 0, 0, 0.50);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35),
+              0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
 #bsw-md-hint.is-leaving {
   opacity: 0;
-  transform: translateY(6px);
+  transform: translate(-50%, 6px);
 }
 
 #bsw-md-hint .bsw-md-hint-icon {
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
-  margin-left: 10px;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  margin-left: 0;
 }
 #bsw-md-hint .bsw-md-hint-icon svg {
   display: block;
-  width: 32px;
-  height: 32px;
+  width: 18px;
+  height: 18px;
 }
 
 #bsw-md-hint .bsw-md-hint-body {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  gap: 0 8px;
   flex: 1 1 auto;
   min-width: 0;
 }
 
 #bsw-md-hint .bsw-md-hint-title {
-  font-size: 13px;
+  flex: 0 0 auto;
+  font-size: 12px;
   font-weight: 600;
-  line-height: 1.3;
-  margin-bottom: 4px;
+  line-height: 1.4;
+  margin: 0;
+  white-space: nowrap;
 }
 
 #bsw-md-hint .bsw-md-hint-text {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.4;
   color: var(--text-muted, #6e7681);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #bsw-md-hint .bsw-md-hint-close {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 24px;
-  height: 24px;
-  display: flex;
+  position: static;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 0;
   background: transparent;
   color: var(--text-muted, #6e7681);
   cursor: default;
-  font-size: 18px;
+  font-size: 15px;
   line-height: 1;
   padding: 0;
-  border-radius: 6px;
-  transition: color 0.12s ease;
+  border-radius: 999px;
+  transition: color 0.12s ease, background-color 0.12s ease;
 }
 #bsw-md-hint .bsw-md-hint-close:hover {
+  color: var(--text-normal, #1f2328);
   background: var(--background-modifier-hover, rgba(0, 0, 0, 0.05));
 }
 body.theme-dark #bsw-md-hint .bsw-md-hint-close:hover {
-  background: var(--background-modifier-hover, rgba(255, 255, 255, 0.06));
+  color: var(--text-normal, #e6edf3);
+  background: var(--background-modifier-hover, rgba(255, 255, 255, 0.08));
+}
+
+@media (max-width: 900px) {
+  #bsw-md-hint {
+    border-radius: 14px;
+    align-items: flex-start;
+    padding: 9px 10px 9px 12px;
+    width: min(520px, calc(100vw - 24px));
+  }
+  #bsw-md-hint .bsw-md-hint-icon {
+    margin-top: 2px;
+  }
+  #bsw-md-hint .bsw-md-hint-body {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  #bsw-md-hint .bsw-md-hint-text {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
 }
 
 /* ──────────────────────────────────────────────────────────────
@@ -4373,8 +4551,16 @@ body.theme-dark .bsw-drop-badge {
   .bsw-drop-overlay {
     display: none !important;
   }
-  /* Frontmatter & callouts: show expanded on print. */
+  /* Frontmatter & callouts: show expanded inline on print. */
+  .bsw-fm-container {
+    position: static !important;
+    width: auto !important;
+    right: auto !important;
+    margin: 0 0 16px !important;
+  }
   .bsw-fm-container.is-collapsed .bsw-fm-properties { display: flex !important; }
+  .bsw-fm-property { display: grid !important; grid-template-columns: 84px minmax(0, 1fr) !important; column-gap: 14px !important; }
+  .bsw-fm-property.bsw-fm-dup-title { display: grid !important; }
   .bsw-fm-chevron { display: none !important; }
   .bsw-callout.is-collapsed > .bsw-callout-content { display: block !important; }
   .bsw-callout-fold { display: none !important; }

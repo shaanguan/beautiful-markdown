@@ -781,6 +781,17 @@
       }
     }
 
+    function syncSwitcherWidthVar() {
+      if (!document.documentElement) return;
+      if (root_.hidden) {
+        document.documentElement.style.setProperty("--bsw-switcher-width", "0px");
+        return;
+      }
+      const buttons = [themeToggle, translateToggle, apiKeyToggle].filter((b) => b && !b.hidden);
+      const w = buttons.length ? (buttons.length * 34 + (buttons.length - 1) * 2 + 12) : 0;
+      document.documentElement.style.setProperty("--bsw-switcher-width", w + "px");
+    }
+
     /** Hide the translate toggle/panel (e.g. md 分栏视图 — compare two files, no translate). */
     function setTranslateUiHidden(hidden) {
       if (!translateToggle) {
@@ -792,6 +803,7 @@
       state.translateUiHidden = !!hidden;
       root_.classList.toggle("bsw-translate-ui-hidden", hidden);
       translateToggle.hidden = hidden;
+      syncSwitcherWidthVar();
       if (hidden) {
         if (state.openPanel === "translate") setOpenPanel(null);
         else if (translatePanel) translatePanel.hidden = true;
@@ -818,6 +830,7 @@
     function setUiHidden(hidden) {
       const h = !!hidden;
       root_.hidden = h;
+      syncSwitcherWidthVar();
       if (h) {
         setOpenPanel(null);
         if (translatePanel) translatePanel.hidden = true;
@@ -852,11 +865,9 @@
     if (translatePanel) root_.appendChild(translatePanel);
     root_.appendChild(apiKeyPanel);
 
-    // Vertical column of 3 toggles, anchored bottom-right. Reading top→
-    // bottom: Theme / Translate / API Key — matches the user's mental
-    // priority (visual customization first, action second, config last).
-    // translateMode === "hidden" simply drops the middle button; the column
-    // stays a single chip group so the spacing remains balanced.
+    // Horizontal toggle strip anchored at the far top-right beside .bsw-doc-tools.
+    // Order left→right: Theme / Translate / API Key (translateMode === "hidden"
+    // simply omits the middle button).
     const toggleGroup = document.createElement("div");
     toggleGroup.className = "baseline-toggle-group";
     toggleGroup.appendChild(themeToggle);
@@ -866,6 +877,7 @@
     toggleGroup.appendChild(apiKeyToggle);
     root_.appendChild(toggleGroup);
     document.body.appendChild(root_);
+    syncSwitcherWidthVar();
 
     function destroy() {
       document.removeEventListener("click", onDocClick);
@@ -873,6 +885,9 @@
       document.removeEventListener("bsw:toolbar-open", onToolbarOpen);
       if (settingsView && typeof settingsView.destroy === "function") {
         settingsView.destroy();
+      }
+      if (document.documentElement) {
+        document.documentElement.style.removeProperty("--bsw-switcher-width");
       }
       backdrop.remove();
       root_.remove();

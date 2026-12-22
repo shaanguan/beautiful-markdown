@@ -71,7 +71,7 @@ html[data-bsw-preset="claude"] .markdown-preview-view.markdown-rendered:not(:has
 }
 
 /* Links: clean CJK-safe underline offset; warms into terracotta on hover. */
-html[data-bsw-preset="claude"] .markdown-preview-view:not(:has(.bsw-open-empty)) a:not(.bsw-heading-anchor):not(.tag):not(.internal-link) {
+html[data-bsw-preset="claude"] .markdown-preview-view:not(:has(.bsw-open-empty)) a:not(.bsw-heading-anchor):not(.tag):not(.internal-link):not(.bsw-fm-link) {
   color: var(--link-color);
   text-decoration: underline;
   text-decoration-thickness: 1px;
@@ -80,7 +80,7 @@ html[data-bsw-preset="claude"] .markdown-preview-view:not(:has(.bsw-open-empty))
   transition: color 0.15s ease, text-decoration-color 0.15s ease;
 }
 
-html[data-bsw-preset="claude"] .markdown-preview-view:not(:has(.bsw-open-empty)) a:not(.bsw-heading-anchor):not(.tag):not(.internal-link):hover {
+html[data-bsw-preset="claude"] .markdown-preview-view:not(:has(.bsw-open-empty)) a:not(.bsw-heading-anchor):not(.tag):not(.internal-link):not(.bsw-fm-link):hover {
   color: var(--link-color-hover);
   text-decoration-color: var(--link-color-hover);
 }

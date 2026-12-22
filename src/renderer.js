@@ -222,9 +222,14 @@
 
   const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
-  function buildFrontmatterDOM(entries) {
+  function buildFrontmatterDOM(entries, opts) {
     const container = document.createElement("div");
     container.className = "bsw-fm-container is-collapsed";
+
+    const normH1 = String((opts && opts.firstH1Text) || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
 
     const heading = document.createElement("div");
     heading.className = "bsw-fm-heading";
@@ -257,8 +262,16 @@
 
     for (const { key, value, type } of entries) {
       const row = document.createElement("div");
+      const lowerKey = key.toLowerCase();
       row.className = "bsw-fm-property";
-      row.dataset.fmKey = key.toLowerCase();
+      row.dataset.fmKey = lowerKey;
+
+      if (entries.length > 1 && lowerKey === "title" && normH1 && type === "text") {
+        const normVal = String(value || "").replace(/\s+/g, " ").trim().toLowerCase();
+        if (normVal && normVal === normH1) {
+          row.classList.add("bsw-fm-dup-title");
+        }
+      }
 
       const keyEl = document.createElement("span");
       keyEl.className = "bsw-fm-key";
@@ -648,11 +661,20 @@
     if (fmRaw) {
       const entries = parseFrontmatter(fmRaw);
       if (entries.length) {
-        const fmNode = buildFrontmatterDOM(entries);
-        if (wasExpanded) {
+        const firstH1 = mountEl.querySelector("h1");
+        const firstH1Text = firstH1 ? firstH1.textContent.trim() : "";
+        const fmNode = buildFrontmatterDOM(entries, { firstH1Text });
+        const fmUser = mountEl.dataset.bswFmUser || (wasExpanded ? "expanded" : "");
+        if (fmUser === "expanded") {
           fmNode.classList.remove("is-collapsed");
+          fmNode.dataset.fmUser = "expanded";
           fmNode.querySelector(".bsw-fm-heading")
             .setAttribute("aria-expanded", "true");
+        } else if (fmUser === "collapsed") {
+          fmNode.classList.add("is-collapsed");
+          fmNode.dataset.fmUser = "collapsed";
+          fmNode.querySelector(".bsw-fm-heading")
+            .setAttribute("aria-expanded", "false");
         }
         mountEl.insertBefore(fmNode, mountEl.firstChild);
       }
@@ -1207,10 +1229,27 @@
     const container = heading.closest(".bsw-fm-container");
     if (!container) return;
     const mountEl = container.closest(".markdown-preview-sizer") || container.parentElement;
-    const willCollapse = !container.classList.contains("is-collapsed");
-    container.classList.toggle("is-collapsed", willCollapse);
-    heading.setAttribute("aria-expanded", willCollapse ? "false" : "true");
-    if (mountEl) mountEl.dataset.bswFmExpanded = willCollapse ? "0" : "1";
+    const props = container.querySelector(".bsw-fm-properties");
+    const isHidden = props
+      ? getComputedStyle(props).display === "none"
+      : container.classList.contains("is-collapsed");
+    if (isHidden) {
+      container.classList.remove("is-collapsed");
+      container.dataset.fmUser = "expanded";
+      heading.setAttribute("aria-expanded", "true");
+      if (mountEl) {
+        mountEl.dataset.bswFmUser = "expanded";
+        mountEl.dataset.bswFmExpanded = "1";
+      }
+    } else {
+      container.classList.add("is-collapsed");
+      container.dataset.fmUser = "collapsed";
+      heading.setAttribute("aria-expanded", "false");
+      if (mountEl) {
+        mountEl.dataset.bswFmUser = "collapsed";
+        mountEl.dataset.bswFmExpanded = "0";
+      }
+    }
   }
 
   function handleFmToggle(evt) {
