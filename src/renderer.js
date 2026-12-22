@@ -245,7 +245,7 @@
 
     const count = document.createElement("span");
     count.className = "bsw-fm-count";
-    count.textContent = String(entries.length);
+    count.textContent = "· " + String(entries.length);
 
     heading.appendChild(chevron);
     heading.appendChild(label);
