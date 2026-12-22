@@ -467,10 +467,6 @@ html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-
   text-align: center;
   margin-top: 0.5em;
 }
-html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-rendered:not(:has(.bsw-open-empty)) .bsw-fm-container:not(.is-collapsed) {
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--bsw-vibe-hairline);
-}
 html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-rendered:not(:has(.bsw-open-empty)) .callout {
   border-radius: var(--bsw-theme-component-radius) !important;
 }

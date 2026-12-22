@@ -220,6 +220,8 @@
     return s;
   }
 
+  const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
   function buildFrontmatterDOM(entries) {
     const container = document.createElement("div");
     container.className = "bsw-fm-container is-collapsed";
@@ -234,15 +236,20 @@
     chevron.className = "bsw-fm-chevron";
     chevron.setAttribute("aria-hidden", "true");
     chevron.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
-      '<path d="M6 9l6 6 6-6z"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M4.5 6.25L8 9.75l3.5-3.5"/></svg>';
 
     const label = document.createElement("span");
     label.className = "bsw-fm-heading-text";
     label.textContent = "Properties";
 
+    const count = document.createElement("span");
+    count.className = "bsw-fm-count";
+    count.textContent = String(entries.length);
+
     heading.appendChild(chevron);
     heading.appendChild(label);
+    heading.appendChild(count);
     container.appendChild(heading);
 
     const body = document.createElement("div");
@@ -251,10 +258,12 @@
     for (const { key, value, type } of entries) {
       const row = document.createElement("div");
       row.className = "bsw-fm-property";
+      row.dataset.fmKey = key.toLowerCase();
 
       const keyEl = document.createElement("span");
       keyEl.className = "bsw-fm-key";
       keyEl.textContent = key;
+      keyEl.title = key;
       row.appendChild(keyEl);
 
       const valEl = document.createElement("span");
@@ -274,8 +283,23 @@
         valEl.className = "bsw-fm-value bsw-fm-value-empty";
         valEl.textContent = "empty";
       } else {
-        valEl.className = "bsw-fm-value";
-        valEl.textContent = String(value);
+        const strVal = String(value).trim();
+        if (/^https?:\/\/\S+$/i.test(strVal)) {
+          valEl.className = "bsw-fm-value";
+          const link = document.createElement("a");
+          link.className = "bsw-fm-link";
+          link.href = strVal;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.title = strVal;
+          link.textContent = strVal.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+          valEl.appendChild(link);
+        } else {
+          valEl.className = ISO_DATE_RE.test(strVal)
+            ? "bsw-fm-value bsw-fm-value-date"
+            : "bsw-fm-value";
+          valEl.textContent = strVal;
+        }
       }
 
       row.appendChild(valEl);
@@ -284,6 +308,189 @@
 
     container.appendChild(body);
     return container;
+  }
+
+  // ── Obsidian Callouts (> [!type] Optional title) ─────────────────
+  const CALLOUT_ICONS = {
+    note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
+    abstract: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>',
+    tip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>',
+    success: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>',
+    question: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>',
+    warning: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
+    danger: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>',
+    bug: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>',
+    example: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>',
+    quote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3c0 1 0 1 1 1z"/></svg>'
+  };
+
+  const CALLOUT_ALIAS = {
+    note: "note",
+    info: "info",
+    todo: "info",
+    abstract: "abstract",
+    summary: "abstract",
+    tldr: "abstract",
+    tip: "tip",
+    hint: "tip",
+    important: "tip",
+    success: "success",
+    check: "success",
+    done: "success",
+    question: "question",
+    help: "question",
+    faq: "question",
+    warning: "warning",
+    caution: "warning",
+    attention: "warning",
+    danger: "danger",
+    error: "danger",
+    failure: "danger",
+    fail: "danger",
+    missing: "danger",
+    bug: "bug",
+    example: "example",
+    quote: "quote",
+    cite: "quote"
+  };
+
+  const CALLOUT_MARKER_RE = /^\[!([A-Za-z][A-Za-z0-9_-]*)\]([+-])?(?:[ \t]+([^\r\n]*))?/;
+
+  function prettyCalloutTitle(rawTitle, rawType) {
+    const t = String(rawTitle || "").trim();
+    if (t) {
+      // Avoid yelling all-caps default labels like "TIP" when it equals the type name
+      if (t.toLowerCase() === rawType.toLowerCase() && t === t.toUpperCase()) {
+        return rawType.charAt(0).toUpperCase() + rawType.slice(1).toLowerCase();
+      }
+      return t;
+    }
+    return rawType.charAt(0).toUpperCase() + rawType.slice(1).toLowerCase();
+  }
+
+  function splitFirstParagraphAfterMarker(p, markerLen) {
+    // Walk first child text nodes to strip the `[!type][+-]? title` line, keeping
+    // any remaining lines after `<br>` or `\n` as the first body paragraph.
+    const restFrag = document.createDocumentFragment();
+    let seenBreak = false;
+    let remaining = markerLen;
+    for (const child of Array.from(p.childNodes)) {
+      if (seenBreak) {
+        restFrag.appendChild(child);
+        continue;
+      }
+      if (child.nodeType === 1 && child.tagName === "BR") {
+        seenBreak = true;
+        continue;
+      }
+      if (child.nodeType === 3) {
+        const text = child.nodeValue || "";
+        if (remaining >= text.length) {
+          remaining -= text.length;
+          continue;
+        }
+        const tail = text.slice(remaining);
+        remaining = 0;
+        const nl = tail.indexOf("\n");
+        if (nl !== -1) {
+          seenBreak = true;
+          const after = tail.slice(nl + 1).replace(/^\s+/, "");
+          if (after) restFrag.appendChild(document.createTextNode(after));
+        }
+        continue;
+      }
+      // Inline node after the marker on the same line belongs to the title if no break yet
+      seenBreak = true;
+      restFrag.appendChild(child);
+    }
+    return restFrag;
+  }
+
+  function transformCallouts(mountEl) {
+    // Process from deepest blockquote outward so nested callouts transform cleanly.
+    const quotes = Array.from(mountEl.querySelectorAll("blockquote")).reverse();
+    for (const bq of quotes) {
+      if (!bq.parentNode) continue;
+      const firstEl = bq.firstElementChild;
+      if (!firstEl || firstEl.tagName !== "P") continue;
+      const firstText = firstEl.textContent || "";
+      const match = firstText.match(CALLOUT_MARKER_RE);
+      if (!match) continue;
+
+      const rawType = match[1].toLowerCase();
+      const foldMark = match[2] || "";
+      const kind = CALLOUT_ALIAS[rawType] || "note";
+      const titleText = prettyCalloutTitle(match[3], rawType);
+      const isFoldable = foldMark === "+" || foldMark === "-";
+      const isCollapsed = foldMark === "-";
+
+      const callout = document.createElement("div");
+      callout.className = "bsw-callout" +
+        (isFoldable ? " is-collapsible" : "") +
+        (isCollapsed ? " is-collapsed" : "");
+      callout.setAttribute("data-callout", kind);
+      callout.setAttribute("data-callout-raw", rawType);
+
+      const titleBar = document.createElement("div");
+      titleBar.className = "bsw-callout-title";
+      if (isFoldable) {
+        titleBar.setAttribute("role", "button");
+        titleBar.setAttribute("tabindex", "0");
+        titleBar.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+      }
+
+      const iconWrap = document.createElement("span");
+      iconWrap.className = "bsw-callout-icon";
+      iconWrap.setAttribute("aria-hidden", "true");
+      iconWrap.innerHTML = CALLOUT_ICONS[kind] || CALLOUT_ICONS.note;
+
+      const titleInner = document.createElement("span");
+      titleInner.className = "bsw-callout-title-inner";
+      titleInner.textContent = titleText;
+
+      titleBar.appendChild(iconWrap);
+      titleBar.appendChild(titleInner);
+
+      if (isFoldable) {
+        const foldIcon = document.createElement("span");
+        foldIcon.className = "bsw-callout-fold";
+        foldIcon.setAttribute("aria-hidden", "true");
+        foldIcon.innerHTML =
+          '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' +
+          '<path d="M4.5 6.25L8 9.75l3.5-3.5"/></svg>';
+        titleBar.appendChild(foldIcon);
+      }
+
+      callout.appendChild(titleBar);
+
+      const content = document.createElement("div");
+      content.className = "bsw-callout-content";
+
+      // Extract the rest of the first paragraph after the `[!type] title` line
+      const restFirst = splitFirstParagraphAfterMarker(firstEl, match[0].length);
+      const restHasContent = (restFirst.textContent || "").trim().length > 0 ||
+        (restFirst.querySelector && !!restFirst.querySelector("img, code, math, svg, a"));
+      if (restHasContent) {
+        const newP = document.createElement("p");
+        newP.appendChild(restFirst);
+        content.appendChild(newP);
+      }
+
+      // Move all remaining children of the blockquote into .bsw-callout-content
+      let sibling = firstEl.nextSibling;
+      while (sibling) {
+        const next = sibling.nextSibling;
+        content.appendChild(sibling);
+        sibling = next;
+      }
+
+      if (content.childNodes.length > 0) {
+        callout.appendChild(content);
+      }
+
+      bq.parentNode.replaceChild(callout, bq);
+    }
   }
 
   const RTL_CHAR =
@@ -436,6 +643,7 @@
     const rawHtml = marked.parse(stripped);
     const clean = DOMPurify.sanitize(rawHtml, PURIFY_OPTS);
     mountEl.innerHTML = clean;
+    transformCallouts(mountEl);
 
     if (fmRaw) {
       const entries = parseFrontmatter(fmRaw);
@@ -453,6 +661,8 @@
       mountEl.dataset.bswFmDelegated = "1";
       mountEl.addEventListener("click", handleFmToggle);
       mountEl.addEventListener("keydown", handleFmKeydown);
+      mountEl.addEventListener("click", handleCalloutToggle);
+      mountEl.addEventListener("keydown", handleCalloutKeydown);
     }
 
     resolveImageUrls(mountEl, base);
@@ -1015,6 +1225,30 @@
     if (!heading) return;
     evt.preventDefault();
     toggleFm(heading);
+  }
+
+  // ── Collapsible Callout toggle ───────────────────────────────────
+  function toggleCallout(titleBar) {
+    const callout = titleBar.closest(".bsw-callout.is-collapsible");
+    if (!callout) return;
+    const willCollapse = !callout.classList.contains("is-collapsed");
+    callout.classList.toggle("is-collapsed", willCollapse);
+    titleBar.setAttribute("aria-expanded", willCollapse ? "false" : "true");
+  }
+
+  function handleCalloutToggle(evt) {
+    if (evt.target.closest && evt.target.closest("a[href], button")) return;
+    const titleBar = evt.target.closest && evt.target.closest(".bsw-callout.is-collapsible > .bsw-callout-title");
+    if (!titleBar) return;
+    toggleCallout(titleBar);
+  }
+
+  function handleCalloutKeydown(evt) {
+    if (evt.key !== "Enter" && evt.key !== " ") return;
+    const titleBar = evt.target.closest && evt.target.closest(".bsw-callout.is-collapsible > .bsw-callout-title");
+    if (!titleBar) return;
+    evt.preventDefault();
+    toggleCallout(titleBar);
   }
 
   root.BaselineRenderer = { renderTo, runMermaid };
