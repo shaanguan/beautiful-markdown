@@ -640,28 +640,92 @@
       var s = await ensureViewerSettings();
       if (!s || !s.apiKey) return { error: "请先配置 API Key" };
       var m = mode || "slides";
+      var hostTheme = window.BaselineDesignPrimitives && typeof window.BaselineDesignPrimitives.captureHostTheme === "function"
+        ? window.BaselineDesignPrimitives.captureHostTheme()
+        : null;
+      var modeNames = { slides: "Slides", visualization: "Visualization", report: "Visualization", dashboard: "Visualization" };
+      var modeLabel = modeNames[m] || "Visualization";
       return new Promise(function (resolve) {
         var port;
         try { port = chrome.runtime.connect({ name: "editorial-direct" }); }
         catch (e) { resolve({ error: "无法连接后台服务" }); return; }
-        var pill = window.BaselineSurface
-          ? window.BaselineSurface.createPill(function () { try { port.disconnect(); } catch (_) {} pill.remove(); }, m)
-          : null;
         var settled = false;
+        var streamOpened = false;
+        var autoHideTimer = null;
+        var pill = window.BaselineSurface
+          ? window.BaselineSurface.createPill(function () {
+              try { port.postMessage({ type: "cancelEditorial" }); } catch (_) {}
+              try { port.disconnect(); } catch (_) {}
+              if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
+              if (pill) pill.remove();
+              if (!settled) {
+                settled = true;
+                resolve();
+              }
+            }, m)
+          : null;
         port.onMessage.addListener(function (msg) {
           if (!msg || settled) return;
-          if (msg.type === "chunk" && pill) pill.update(msg.tokens || 0, msg.slidesCount || 0);
-          if (msg.type === "done") { settled = true; if (pill) pill.remove(); try { port.disconnect(); } catch (_) {} return resolve(); }
-          if (msg.type === "error") { settled = true; if (pill) pill.error(msg.message || "生成失败"); try { port.disconnect(); } catch (_) {} return resolve({ error: msg.message }); }
+          if (msg.type === "stream-opened") {
+            streamOpened = true;
+            if (pill) {
+              if (typeof pill.setStatus === "function") {
+                pill.setStatus("Streaming " + modeLabel + " in new tab…");
+              } else {
+                pill.update(0, 0);
+              }
+            }
+            if (autoHideTimer) clearTimeout(autoHideTimer);
+            autoHideTimer = setTimeout(function () {
+              autoHideTimer = null;
+              if (!settled && pill) pill.remove();
+            }, 4500);
+            return;
+          }
+          if (msg.type === "chunk" && !streamOpened && pill) {
+            pill.update(msg.tokens || 0, msg.slidesCount || 0);
+          }
+          if (msg.type === "done") {
+            settled = true;
+            if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
+            if (pill) pill.remove();
+            try { port.disconnect(); } catch (_) {}
+            return resolve();
+          }
+          if (msg.type === "error") {
+            settled = true;
+            if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
+            try { port.disconnect(); } catch (_) {}
+            if (pill) {
+              pill.error(msg.message || "生成失败");
+              return resolve();
+            }
+            return resolve({ error: msg.message || "生成失败" });
+          }
         });
         port.onDisconnect.addListener(function () {
           if (settled) return;
           settled = true;
+          if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
+          if (streamOpened) {
+            if (pill) pill.remove();
+            return resolve();
+          }
           var err = chrome.runtime.lastError;
-          if (pill) pill.error((err && err.message) || "生成中断");
+          if (pill) {
+            pill.error((err && err.message) || "生成中断");
+            return resolve();
+          }
           return resolve({ error: (err && err.message) || "生成中断" });
         });
-        port.postMessage({ type: "startEditorial", markdown: markdown, settings: s, editorialMode: m, sourceName: fileName || "untitled.md" });
+        port.postMessage({
+          type: "startEditorial",
+          markdown: markdown,
+          settings: s,
+          editorialMode: m,
+          sourceName: fileName || "untitled.md",
+          theme: hostTheme
+        });
       });
     }
     async function viewerTriggerTranslate(markdown, fileName, lang) {
