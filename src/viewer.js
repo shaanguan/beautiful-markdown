@@ -640,28 +640,92 @@
       var s = await ensureViewerSettings();
       if (!s || !s.apiKey) return { error: "请先配置 API Key" };
       var m = mode || "slides";
+      var hostTheme = window.BaselineDesignPrimitives && typeof window.BaselineDesignPrimitives.captureHostTheme === "function"
+        ? window.BaselineDesignPrimitives.captureHostTheme()
+        : null;
+      var modeNames = { slides: "Slides", visualization: "Visualization", report: "Visualization", dashboard: "Visualization" };
+      var modeLabel = modeNames[m] || "Visualization";
       return new Promise(function (resolve) {
         var port;
         try { port = chrome.runtime.connect({ name: "editorial-direct" }); }
         catch (e) { resolve({ error: "无法连接后台服务" }); return; }
-        var pill = window.BaselineSurface
-          ? window.BaselineSurface.createPill(function () { try { port.disconnect(); } catch (_) {} pill.remove(); })
-          : null;
         var settled = false;
+        var streamOpened = false;
+        var autoHideTimer = null;
+        var pill = window.BaselineSurface
+          ? window.BaselineSurface.createPill(function () {
+              try { port.postMessage({ type: "cancelEditorial" }); } catch (_) {}
+              try { port.disconnect(); } catch (_) {}
+              if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
+              if (pill) pill.remove();
+              if (!settled) {
+                settled = true;
+                resolve();
+              }
+            }, m)
+          : null;
         port.onMessage.addListener(function (msg) {
           if (!msg || settled) return;
-          if (msg.type === "chunk" && pill) pill.update(msg.tokens || 0);
-          if (msg.type === "done") { settled = true; if (pill) pill.remove(); try { port.disconnect(); } catch (_) {} return resolve(); }
-          if (msg.type === "error") { settled = true; if (pill) pill.error(msg.message || "生成失败"); try { port.disconnect(); } catch (_) {} return resolve({ error: msg.message }); }
+          if (msg.type === "stream-opened") {
+            streamOpened = true;
+            if (pill) {
+              if (typeof pill.setStatus === "function") {
+                pill.setStatus("Streaming " + modeLabel + " in new tab…");
+              } else {
+                pill.update(0, 0);
+              }
+            }
+            if (autoHideTimer) clearTimeout(autoHideTimer);
+            autoHideTimer = setTimeout(function () {
+              autoHideTimer = null;
+              if (!settled && pill) pill.remove();
+            }, 4500);
+            return;
+          }
+          if (msg.type === "chunk" && !streamOpened && pill) {
+            pill.update(msg.tokens || 0, msg.slidesCount || 0);
+          }
+          if (msg.type === "done") {
+            settled = true;
+            if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
+            if (pill) pill.remove();
+            try { port.disconnect(); } catch (_) {}
+            return resolve();
+          }
+          if (msg.type === "error") {
+            settled = true;
+            if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
+            try { port.disconnect(); } catch (_) {}
+            if (pill) {
+              pill.error(msg.message || "生成失败");
+              return resolve();
+            }
+            return resolve({ error: msg.message || "生成失败" });
+          }
         });
         port.onDisconnect.addListener(function () {
           if (settled) return;
           settled = true;
+          if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
+          if (streamOpened) {
+            if (pill) pill.remove();
+            return resolve();
+          }
           var err = chrome.runtime.lastError;
-          if (pill) pill.error((err && err.message) || "生成中断");
+          if (pill) {
+            pill.error((err && err.message) || "生成中断");
+            return resolve();
+          }
           return resolve({ error: (err && err.message) || "生成中断" });
         });
-        port.postMessage({ type: "startEditorial", markdown: markdown, settings: s, editorialMode: m, sourceName: fileName || "untitled.md" });
+        port.postMessage({
+          type: "startEditorial",
+          markdown: markdown,
+          settings: s,
+          editorialMode: m,
+          sourceName: fileName || "untitled.md",
+          theme: hostTheme
+        });
       });
     }
     async function viewerTriggerTranslate(markdown, fileName, lang) {
@@ -1297,7 +1361,13 @@
           statusPill.hide();
           try { port.disconnect(); } catch (_) {}
           var edHtml = lastText;
-          var isSlides = /=== SLIDE 1 ===/.test(edHtml);
+          var isSlides = window.BaselineSlidesRuntime
+            ? window.BaselineSlidesRuntime.looksLikeSlides(edHtml, editorialMode)
+            : (editorialMode === "slides" || /===\s*(?:DECK|SLIDE\s+1)\s*===/i.test(edHtml));
+          var rawBase = (sourceName || "document").replace(/\.[^.]+$/, "");
+          var base = window.BaselineShared && typeof window.BaselineShared.sanitizeFilenamePart === "function"
+            ? window.BaselineShared.sanitizeFilenamePart(rawBase, "document")
+            : rawBase;
 
           // Cache the result for next time
           if (editorialCacheKey) {
@@ -1306,12 +1376,25 @@
             chrome.storage.session.set(cacheObj);
           }
 
+          var hostTheme = window.BaselineDesignPrimitives && typeof window.BaselineDesignPrimitives.captureHostTheme === "function"
+            ? window.BaselineDesignPrimitives.captureHostTheme()
+            : null;
           if (isSlides) {
-            chrome.storage.session.set({ slidesHtml: edHtml }, function () {
+            var sPayload = { slidesHtml: edHtml, slidesTitle: base };
+            if (hostTheme) sPayload.slidesTheme = hostTheme;
+            chrome.storage.session.set(sPayload, function () {
               var spUrl = chrome.runtime.getURL("slides-player.html");
               window.open(spUrl, "_blank");
             });
           } else {
+            var edType = "visualization";
+            var ePayload = {
+              editorialHtml: edHtml,
+              editorialMode: edType,
+              editorialTitle: base
+            };
+            if (hostTheme) ePayload.editorialTheme = hostTheme;
+            chrome.storage.session.set(ePayload);
             var edUrl = chrome.runtime.getURL("editorial.html");
             var w2 = window.open(edUrl, "_blank");
             if (w2) {
@@ -1325,7 +1408,7 @@
                 if (e.origin !== location.origin || e.source !== w2) return;
                 if (e.data && e.data.type === "editorial-ready") {
                   cleanupEdReady();
-                  w2.postMessage({ type: "editorial-html", html: edHtml }, location.origin);
+                  w2.postMessage({ type: "editorial-html", html: edHtml, mode: edType, title: base, theme: hostTheme }, location.origin);
                 }
               }
               window.addEventListener("message", edReady);
@@ -1333,14 +1416,22 @@
             }
           }
           // Download to subfolder and cache path
-          var edFolders = { slides: "AI Slides", report: "AI Report", dashboard: "AI Dashboard" };
-          var folder = edFolders[editorialMode] || "AI Slides";
-          var rawBase = (sourceName || "document").replace(/\.[^.]+$/, "");
-          var base = window.BaselineShared && typeof window.BaselineShared.sanitizeFilenamePart === "function"
-            ? window.BaselineShared.sanitizeFilenamePart(rawBase, "document")
-            : rawBase;
+          var edFolders = { slides: "Slides", visualization: "Visualization", report: "Visualization", dashboard: "Visualization" };
+          var folder = edFolders[editorialMode] || "Slides";
           var dlFilename = "Beautiful Markdown/" + folder + "/" + base + ".html";
-          var blob = new Blob([edHtml], { type: "text/html;charset=utf-8" });
+          var dlHtml = edHtml;
+          if (isSlides && window.BaselineSlidesRuntime) {
+            dlHtml = window.BaselineSlidesRuntime.buildStandalonePlayerHtml(edHtml, base, hostTheme);
+          } else if (!isSlides && window.BaselineEditorialRuntime) {
+            dlHtml = window.BaselineEditorialRuntime.compileEditorialDocument({
+              rawHtml: edHtml,
+              mode: "standalone",
+              editorialType: "visualization",
+              title: base,
+              theme: hostTheme
+            });
+          }
+          var blob = new Blob([dlHtml], { type: "text/html;charset=utf-8" });
           var dlUrl = URL.createObjectURL(blob);
           chrome.downloads.download({
             url: dlUrl,

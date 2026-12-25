@@ -32,8 +32,14 @@
 
 importScripts("/src/translator-core.js");
 importScripts("/src/viewer-launch.js");
+importScripts("/src/design-primitives.js");
+importScripts("/src/slides-runtime.js");
+importScripts("/src/editorial-runtime.js");
 
 const Core = self.BaselineTranslatorCore;
+const DesignPrimitives = self.BaselineDesignPrimitives || null;
+const SlidesRuntime = self.BaselineSlidesRuntime;
+const EditorialRuntime = self.BaselineEditorialRuntime;
 
 // ── Session map: bridges the originating tab and the viewer tab ────
 //
@@ -208,7 +214,7 @@ function registerAllMenus() {
       chrome.contextMenus.create({
         id: CLIP_PAGE_MENU_ID,
         title: "剪藏整页为 Markdown",
-        contexts: ["page"],
+        contexts: ["page", "link", "image", "frame", "video", "audio"],
         documentUrlPatterns: CLIP_URL_PATTERNS
       }, swallow);
       chrome.contextMenus.create({
@@ -246,11 +252,7 @@ function registerAllMenus() {
   }
 }
 
-async function handleClipClick(mode, tab, frameId) {
-  const tabId = tab.id;
-  const target = (mode === "selection" && typeof frameId === "number")
-    ? { tabId, frameIds: [frameId] }
-    : { tabId };
+async function runClipInTarget(target, mode) {
   await chrome.scripting.executeScript({
     target,
     files: ["vendor/clipper.js", "src/clipper.js"]
@@ -260,14 +262,39 @@ async function handleClipClick(mode, tab, frameId) {
     func: (m) => (self.__bswClip ? self.__bswClip(m) : null),
     args: [mode]
   });
-  const payload = results && results[0] && results[0].result;
+  return results && results[0] && results[0].result;
+}
+
+async function handleClipClick(mode, tab, frameId) {
+  const tabId = tab.id;
+  const isSubframeSelection = mode === "selection" && typeof frameId === "number" && frameId > 0;
+  const primaryTarget = isSubframeSelection ? { tabId, frameIds: [frameId] } : { tabId };
+
+  let payload = null;
+  let caughtErr = null;
+  try {
+    payload = await runClipInTarget(primaryTarget, mode);
+  } catch (err) {
+    caughtErr = err;
+    if (isSubframeSelection) {
+      try {
+        payload = await runClipInTarget({ tabId }, "page");
+        caughtErr = null;
+      } catch (retryErr) {
+        caughtErr = retryErr;
+      }
+    }
+  }
 
   let markdown, name;
   if (payload && payload.ok) {
     markdown = payload.markdown;
     name = payload.name;
   } else {
-    const reason = (payload && payload.error) || "unknown error";
+    const reason =
+      (payload && payload.error) ||
+      (caughtErr && (caughtErr.message || String(caughtErr))) ||
+      "unknown error";
     markdown = "# 剪藏失败\n\n> " + reason + "\n\n来源：" + (tab.url || "");
     name = "clip-failed.md";
   }
@@ -678,9 +705,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return;
   }
   if (msg && msg.type === "downloadEditorial") {
-    var safeFilename = sanitizeEditorialFilename(msg.filename, "editorial.html");
+    var safeFilename = sanitizeEditorialFilename(msg.filename, "visualization.html");
     var validCacheKey = isValidEditorialCacheKey(msg.cacheKey) ? msg.cacheKey : "";
-    var dataUrl = "data:text/html;charset=utf-8," + encodeURIComponent(msg.html || "");
+    var rawHtml = String(msg.html || "");
+    var isSlidesDl = SlidesRuntime && SlidesRuntime.looksLikeSlides(rawHtml, msg.editorialMode);
+    var safeBase = safeFilename.replace(/^.*\//, "").replace(/\.[^.]+$/, "").trim() || (isSlidesDl ? "Slides" : "Visualization");
+    if (isSlidesDl && !/<!--\s*BM_STANDALONE_SLIDES\s*-->/.test(rawHtml)) {
+      rawHtml = SlidesRuntime.buildStandalonePlayerHtml(rawHtml, safeBase, msg.theme || null);
+    } else if (!isSlidesDl && EditorialRuntime && !/<!--\s*BM_STANDALONE_EDITORIAL\s*-->/.test(rawHtml)) {
+      rawHtml = EditorialRuntime.compileEditorialDocument({
+        rawHtml: rawHtml,
+        mode: "standalone",
+        editorialType: "visualization",
+        title: safeBase,
+        theme: msg.theme || null
+      });
+    }
+    var dataUrl = "data:text/html;charset=utf-8," + encodeURIComponent(rawHtml);
     chrome.downloads.download({
       url: dataUrl,
       filename: safeFilename,
@@ -715,6 +756,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       settings: msg.settings,
       mode: "editorial",
       editorialMode: msg.editorialMode || "slides",
+      theme: msg.theme || null,
       createdAt: Date.now()
     });
     const url = (typeof self !== "undefined" && self.ViewerLaunch && self.ViewerLaunch.buildViewerTabUrl)
@@ -756,174 +798,293 @@ chrome.runtime.onConnect.addListener((port) => {
   }
   if (port.name === "translator-session") handleSessionPort(port);
   if (port.name === "editorial-direct") handleEditorialPort(port);
+  if (port.name === "editorial-stream") handleEditorialStreamSubscriber(port);
 });
 
-function wrapSlidesAsStandalone(raw) {
-  var escapedData = JSON.stringify(raw).replace(/<\//g, '<\\/');
-  return '<!DOCTYPE html>\n<html lang="en">\n<head>\n' +
-    '<meta charset="UTF-8"/>\n<meta name="viewport" content="width=device-width,initial-scale=1"/>\n' +
-    '<title>Slides</title>\n<style>\n' +
-    ':root{color-scheme:dark}*{box-sizing:border-box}' +
-    'html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;' +
-    'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#fff}' +
-    '#stage-wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}' +
-    '#stage{width:1280px;height:720px;transform-origin:center center;background:#000;' +
-    'box-shadow:0 12px 40px rgba(0,0,0,.6);position:relative}' +
-    '#stage iframe{width:100%;height:100%;border:0;background:#000;display:block}' +
-    '#event-shield{position:absolute;inset:0;background:transparent;z-index:5;cursor:default}' +
-    '#controls{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);display:flex;' +
-    'align-items:center;gap:12px;padding:8px 14px;background:rgba(20,20,20,.78);' +
-    'border:1px solid rgba(255,255,255,.12);border-radius:999px;backdrop-filter:blur(12px);' +
-    'transition:opacity .25s;opacity:1;z-index:10}' +
-    '#controls.fade{opacity:0;pointer-events:none}' +
-    '#controls button{width:30px;height:30px;border-radius:50%;border:0;background:rgba(255,255,255,.1);' +
-    'color:#fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;' +
-    'font-size:14px;line-height:1;padding:0}' +
-    '#controls button:hover:not(:disabled){background:rgba(255,255,255,.2)}' +
-    '#controls button:disabled{opacity:.35;cursor:default}' +
-    '#controls button.active{background:rgba(255,255,255,.32)}' +
-    '#controls button svg{display:block}' +
-    '#counter{font-variant-numeric:tabular-nums;font-size:13px;min-width:64px;text-align:center;user-select:none}' +
-    '#hint{position:fixed;right:16px;bottom:16px;font-size:11px;color:rgba(255,255,255,.45);user-select:none;pointer-events:none}' +
-    '#hint.fade{opacity:0}' +
-    '\n</style>\n</head>\n<body>\n' +
-    '<div id="stage-wrap"><div id="stage">' +
-    '<iframe id="frame" sandbox="allow-scripts" allow="fullscreen"></iframe>' +
-    '<div id="event-shield" aria-hidden="true"></div>' +
-    '</div></div>\n' +
-    '<div id="controls" role="toolbar">' +
-    '<button id="prev" type="button" aria-label="Previous"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M9 3L5 7L9 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
-    '<span id="counter">- / -</span>' +
-    '<button id="next" type="button" aria-label="Next"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M5 3L9 7L5 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
-    '<button id="fs" type="button" aria-label="Fullscreen"><svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 5V2H5 M9 2H12V5 M12 9V12H9 M5 12H2V9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
-    '</div>\n' +
-    '<div id="hint">&larr; &rarr; Space &middot; F fullscreen &middot; Esc exit</div>\n' +
-    '<script>\n(function(){\n' +
-    'var W=1280,H=720,idx=0,urls=[];\n' +
-    'var stage=document.getElementById("stage"),wrap=document.getElementById("stage-wrap"),' +
-    'frame=document.getElementById("frame"),counter=document.getElementById("counter"),' +
-    'prev=document.getElementById("prev"),next=document.getElementById("next"),' +
-    'fs=document.getElementById("fs"),ctrl=document.getElementById("controls"),' +
-    'hint=document.getElementById("hint"),ft=null;\n' +
-    'function fit(){var r=wrap.getBoundingClientRect();if(!r.width||!r.height)return;' +
-    'stage.style.transform="scale("+Math.min(r.width/W,r.height/H)+")"}\n' +
-    'function show(){if(!urls.length){counter.textContent="0 / 0";prev.disabled=next.disabled=true;return}' +
-    'if(idx<0)idx=0;if(idx>urls.length-1)idx=urls.length-1;' +
-    'frame.src=urls[idx];counter.textContent=(idx+1)+" / "+urls.length;' +
-    'prev.disabled=idx<=0;next.disabled=idx>=urls.length-1}\n' +
-    'function go(d){var n=idx+d;if(n<0||n>=urls.length)return false;idx=n;show();return true}\n' +
-    'function jump(n){if(n<1||n>urls.length)return false;idx=n-1;show();return true}\n' +
-    'function tfs(){if(document.fullscreenElement){if(document.exitFullscreen)document.exitFullscreen()}' +
-    'else{var r=document.documentElement;if(r&&r.requestFullscreen){var p=r.requestFullscreen();' +
-    'if(p&&typeof p.catch==="function")p.catch(function(){})}}}\n' +
-    'function sc(){ctrl.classList.remove("fade");hint.classList.remove("fade");' +
-    'if(ft)clearTimeout(ft);ft=setTimeout(function(){ctrl.classList.add("fade");hint.classList.add("fade")},2000)}\n' +
-    'prev.addEventListener("click",function(){go(-1)});\n' +
-    'next.addEventListener("click",function(){go(1)});\n' +
-    'fs.addEventListener("click",tfs);\n' +
-    'document.addEventListener("fullscreenchange",function(){fs.classList.toggle("active",!!document.fullscreenElement)});\n' +
-    'function kd(e){if(e.key==="ArrowLeft"||e.key==="PageUp"){if(go(-1))e.preventDefault()}' +
-    'else if(e.key==="ArrowRight"||e.key==="PageDown"||e.key===" "){if(go(1))e.preventDefault()}' +
-    'else if(e.key==="Home"){if(jump(1))e.preventDefault()}' +
-    'else if(e.key==="End"){if(jump(urls.length))e.preventDefault()}' +
-    'else if(e.key==="f"||e.key==="F"){tfs();e.preventDefault()}' +
-    'else if(e.key==="Escape"){if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen()}' +
-    'else if(/^[0-9]$/.test(e.key)){var n=parseInt(e.key,10);if(n>=1&&jump(n))e.preventDefault()}}\n' +
-    'document.addEventListener("keydown",kd);\n' +
-    'document.addEventListener("mousemove",function(e){if(e.clientY>window.innerHeight-200)sc()});\n' +
-    'var sh=document.getElementById("event-shield");if(sh)sh.addEventListener("mousemove",function(e){' +
-    'var r=frame.getBoundingClientRect();if(r.top+e.clientY>window.innerHeight-200)sc()});\n' +
-    'if(typeof ResizeObserver!=="undefined")new ResizeObserver(fit).observe(wrap);' +
-    'else window.addEventListener("resize",fit);\n' +
-    'var raw=' + escapedData + ';\n' +
-    'var slides=raw.split(/\\n?=== SLIDE \\d+ ===\\n?/).filter(Boolean);\n' +
-    'urls=slides.map(function(h){return URL.createObjectURL(new Blob([h],{type:"text/html"}))});\n' +
-    'idx=0;show();fit();sc();\n' +
-    '})();\n</script>\n</body>\n</html>';
+// ── Live editorial streaming hub ───────────────────────────────────
+const LIVE_STREAM_TTL_MS = 15 * 60 * 1000;
+const liveEditorialStreams = new Map();
+
+function pruneLiveEditorialStreams() {
+  const now = Date.now();
+  for (const [id, st] of liveEditorialStreams) {
+    if (st.status !== "streaming" && now - st.createdAt > LIVE_STREAM_TTL_MS) {
+      liveEditorialStreams.delete(id);
+    }
+  }
 }
 
-function handleEditorialPort(port) {
-  let cancelled = false;
-  let aborter = null;
+function broadcastToStreamSubscribers(stream, msg) {
+  if (!stream || !stream.subscribers) return;
+  for (const sub of Array.from(stream.subscribers)) {
+    try {
+      sub.postMessage(msg);
+    } catch (_) {
+      stream.subscribers.delete(sub);
+    }
+  }
+}
+
+function cancelLiveStream(stream, reason) {
+  if (!stream || stream.status !== "streaming") return;
+  stream.cancelled = true;
+  stream.status = "cancelled";
+  if (stream.broadcastTimer) {
+    clearTimeout(stream.broadcastTimer);
+    stream.broadcastTimer = 0;
+  }
+  if (stream.aborter) {
+    try { stream.aborter.abort(); } catch (_) {}
+  }
+  broadcastToStreamSubscribers(stream, {
+    type: "stream-cancelled",
+    text: stream.accumText,
+    title: stream.baseTitle,
+    mode: stream.mode,
+    theme: stream.theme,
+    reason: reason || ""
+  });
+  if (stream.originPort) {
+    safePost(stream.originPort, { type: "done" });
+  }
+}
+
+function wrapSlidesAsStandalone(raw, title, theme) {
+  if (SlidesRuntime && typeof SlidesRuntime.buildStandalonePlayerHtml === "function") {
+    return SlidesRuntime.buildStandalonePlayerHtml(raw, title, theme || null);
+  }
+  return String(raw || "");
+}
+
+function triggerEditorialDownload(stream, html) {
+  var folders = { slides: "Slides", visualization: "Visualization", report: "Visualization", dashboard: "Visualization" };
+  var folder = folders[stream.mode] || "Slides";
+  var dlFilename = "Beautiful Markdown/" + folder + "/" + stream.baseTitle + ".html";
+  var dlHtml = stream.isSlides
+    ? wrapSlidesAsStandalone(html, stream.baseTitle, stream.theme)
+    : (EditorialRuntime
+        ? EditorialRuntime.compileEditorialDocument({
+            rawHtml: html,
+            mode: "standalone",
+            editorialType: stream.edType,
+            title: stream.baseTitle,
+            theme: stream.theme || null
+          })
+        : html);
+  var dataUrl = "data:text/html;charset=utf-8," + encodeURIComponent(dlHtml);
+  var validCacheKey = isValidEditorialCacheKey(stream.cacheKey) ? stream.cacheKey : "";
+  chrome.downloads.download({
+    url: dataUrl, filename: dlFilename,
+    saveAs: false, conflictAction: "overwrite"
+  }, function (downloadId) {
+    if (!downloadId || !validCacheKey) return;
+    function onDl(delta) {
+      if (delta.id !== downloadId) return;
+      if (delta.state && delta.state.current === "complete") {
+        chrome.downloads.onChanged.removeListener(onDl);
+        chrome.downloads.search({ id: downloadId }, function (items) {
+          if (items && items[0] && items[0].filename && validCacheKey) {
+            var obj = {};
+            obj[validCacheKey] = items[0].filename;
+            chrome.storage.local.set(obj);
+          }
+        });
+      }
+      if (delta.state && delta.state.current === "interrupted") {
+        chrome.downloads.onChanged.removeListener(onDl);
+      }
+    }
+    chrome.downloads.onChanged.addListener(onDl);
+  });
+}
+
+function handleEditorialStreamSubscriber(port) {
+  let attachedStream = null;
 
   port.onDisconnect.addListener(() => {
-    cancelled = true;
-    if (aborter) { try { aborter.abort(); } catch (_) {} }
+    if (!attachedStream) return;
+    attachedStream.subscribers.delete(port);
+    // If user closed the preview tab while still streaming, abort cleanly to save tokens.
+    if (
+      attachedStream.everHadSubscriber &&
+      attachedStream.subscribers.size === 0 &&
+      attachedStream.status === "streaming"
+    ) {
+      cancelLiveStream(attachedStream, "Preview tab closed");
+    }
   });
 
   port.onMessage.addListener((msg) => {
-    if (!msg || msg.type !== "startEditorial") return;
-    const ctx = {
-      isCancelled: () => cancelled,
-      registerAborter: (a) => { aborter = a; }
+    if (!msg) return;
+    if (msg.type === "attachStream") {
+      pruneLiveEditorialStreams();
+      const stream = liveEditorialStreams.get(String(msg.streamId || ""));
+      if (!stream) {
+        safePost(port, { type: "stream-missing" });
+        try { port.disconnect(); } catch (_) {}
+        return;
+      }
+      attachedStream = stream;
+      stream.subscribers.add(port);
+      stream.everHadSubscriber = true;
+      safePost(port, {
+        type: "init",
+        mode: stream.mode,
+        edType: stream.edType,
+        title: stream.baseTitle,
+        theme: stream.theme,
+        status: stream.status,
+        text: stream.accumText,
+        errorMessage: stream.errorMessage
+      });
+      return;
+    }
+    if (msg.type === "cancelStream" && attachedStream) {
+      cancelLiveStream(attachedStream, "Cancelled by user");
+    }
+  });
+}
+
+function handleEditorialPort(port) {
+  let activeStream = null;
+
+  port.onDisconnect.addListener(() => {
+    // Keep the live preview stream alive even if the originating reading tab closes or reloads!
+    if (activeStream && activeStream.originPort === port) {
+      activeStream.originPort = null;
+    }
+  });
+
+  port.onMessage.addListener((msg) => {
+    if (!msg) return;
+    if (msg.type === "cancelEditorial" && activeStream) {
+      cancelLiveStream(activeStream, "Cancelled by user");
+      return;
+    }
+    if (msg.type !== "startEditorial") return;
+
+    pruneLiveEditorialStreams();
+    var mode = msg.editorialMode || "slides";
+    var isSlides = mode === "slides";
+    var edType = isSlides ? "slides" : "visualization";
+    var base = String(msg.sourceName || "document")
+      .replace(/\.[^.]+$/, "")
+      .replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, "")
+      .replace(/^\.+/, "")
+      .replace(/\.\./g, "")
+      .trim() || "document";
+    var streamId = (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
+      ? crypto.randomUUID()
+      : (Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
+
+    var stream = {
+      streamId: streamId,
+      mode: mode,
+      edType: edType,
+      isSlides: isSlides,
+      baseTitle: base,
+      cacheKey: msg.cacheKey || "",
+      theme: msg.theme || null,
+      accumText: "",
+      lastSlidesCount: 0,
+      status: "streaming",
+      errorMessage: "",
+      subscribers: new Set(),
+      originPort: port,
+      aborter: null,
+      cancelled: false,
+      everHadSubscriber: false,
+      broadcastTimer: 0,
+      createdAt: Date.now()
     };
+    activeStream = stream;
+    liveEditorialStreams.set(streamId, stream);
+
+    var targetUrl = isSlides
+      ? chrome.runtime.getURL("slides-player.html?stream=" + encodeURIComponent(streamId))
+      : chrome.runtime.getURL("editorial.html?stream=" + encodeURIComponent(streamId) + "&mode=" + encodeURIComponent(edType));
+    chrome.tabs.create({ url: targetUrl }).catch((err) => {
+      console.warn("[Baseline] failed to open live editorial tab:", err);
+    });
+    safePost(port, { type: "stream-opened", streamId: streamId, editorialMode: mode });
+
+    function flushBroadcast() {
+      stream.broadcastTimer = 0;
+      if (stream.status !== "streaming") return;
+      broadcastToStreamSubscribers(stream, {
+        type: "stream-chunk",
+        text: stream.accumText,
+        slidesCount: stream.lastSlidesCount
+      });
+      if (stream.originPort) {
+        safePost(stream.originPort, {
+          type: "chunk",
+          tokens: stream.accumText.length,
+          slidesCount: stream.lastSlidesCount,
+          editorialMode: stream.mode
+        });
+      }
+    }
+
+    const ctx = {
+      isCancelled: () => stream.cancelled,
+      registerAborter: (a) => { stream.aborter = a; }
+    };
+
     runEditorial(
-      { markdown: msg.markdown, settings: msg.settings, editorialMode: msg.editorialMode },
+      { markdown: msg.markdown, settings: msg.settings, editorialMode: mode, theme: stream.theme },
       {
         postMessage: (m) => {
-          if (cancelled) return;
+          if (stream.cancelled) return;
           if (m.type === "chunk") {
-            safePost(port, { type: "chunk", tokens: (m.text || "").length });
+            stream.accumText = m.text || "";
+            var sc = (isSlides && SlidesRuntime) ? SlidesRuntime.countStreamedSlides(stream.accumText) : 0;
+            var slideIncreased = sc > stream.lastSlidesCount;
+            stream.lastSlidesCount = sc;
+            if (slideIncreased) {
+              if (stream.broadcastTimer) { clearTimeout(stream.broadcastTimer); stream.broadcastTimer = 0; }
+              flushBroadcast();
+            } else if (!stream.broadcastTimer) {
+              stream.broadcastTimer = setTimeout(flushBroadcast, 120);
+            }
           } else if (m.type === "done") {
+            if (stream.broadcastTimer) { clearTimeout(stream.broadcastTimer); stream.broadcastTimer = 0; }
             var html = m.text || "";
-            var isSlides = /=== SLIDE 1 ===/.test(html);
-            var sKey = isSlides ? "slidesHtml" : "editorialHtml";
-            var page = isSlides ? "slides-player.html" : "editorial.html";
-            var sData = {};
-            sData[sKey] = html;
-            chrome.storage.session.set(sData, () => {
-              chrome.tabs.create({ url: chrome.runtime.getURL(page) });
+            stream.accumText = html;
+            stream.status = "done";
+            stream.isSlides = SlidesRuntime
+              ? SlidesRuntime.looksLikeSlides(html, mode)
+              : (isSlides || /===\s*(?:DECK|SLIDE\s+1)\s*===/i.test(html));
+            broadcastToStreamSubscribers(stream, {
+              type: "stream-done",
+              text: html,
+              title: stream.baseTitle,
+              mode: stream.mode,
+              theme: stream.theme
             });
-            // Download — wrap in standalone player if slides
-            var folders = { slides: "AI Slides", report: "AI Report", dashboard: "AI Dashboard" };
-            var folder = folders[msg.editorialMode] || "AI Slides";
-            var base = String(msg.sourceName || "document")
-              .replace(/\.[^.]+$/, "")
-              .replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, "")
-              .replace(/^\.+/, "")
-              .replace(/\.\./g, "")
-              .trim() || "document";
-            var dlFilename = "Beautiful Markdown/" + folder + "/" + base + ".html";
-            var dlHtml = isSlides ? wrapSlidesAsStandalone(html) : html;
-            var dataUrl = "data:text/html;charset=utf-8," + encodeURIComponent(dlHtml);
-            var validCacheKey = isValidEditorialCacheKey(msg.cacheKey) ? msg.cacheKey : "";
-            chrome.downloads.download({
-              url: dataUrl, filename: dlFilename,
-              saveAs: false, conflictAction: "overwrite"
-            }, function (downloadId) {
-              if (!downloadId || !validCacheKey) return;
-              function onDl(delta) {
-                if (delta.id !== downloadId) return;
-                if (delta.state && delta.state.current === "complete") {
-                  chrome.downloads.onChanged.removeListener(onDl);
-                  chrome.downloads.search({ id: downloadId }, function (items) {
-                    if (items && items[0] && items[0].filename && validCacheKey) {
-                      var obj = {};
-                      obj[validCacheKey] = items[0].filename;
-                      chrome.storage.local.set(obj);
-                    }
-                  });
-                }
-                if (delta.state && delta.state.current === "interrupted") {
-                  chrome.downloads.onChanged.removeListener(onDl);
-                }
-              }
-              chrome.downloads.onChanged.addListener(onDl);
-            });
-            safePost(port, { type: "done" });
-          } else if (m.type === "heartbeat") {
-            // skip
-          } else {
-            safePost(port, m);
+            triggerEditorialDownload(stream, html);
+            if (stream.originPort) safePost(stream.originPort, { type: "done" });
+          } else if (m.type === "error") {
+            if (stream.broadcastTimer) { clearTimeout(stream.broadcastTimer); stream.broadcastTimer = 0; }
+            stream.status = "error";
+            stream.errorMessage = m.message || "生成失败";
+            broadcastToStreamSubscribers(stream, { type: "stream-error", message: stream.errorMessage });
+            if (stream.originPort) safePost(stream.originPort, { type: "error", message: stream.errorMessage });
           }
         },
         disconnect: () => {}
       },
       ctx
     ).catch((err) => {
-      if (cancelled) return;
-      safePost(port, { type: "error", message: errorMessage(err) });
-      try { port.disconnect(); } catch (_) {}
+      if (stream.cancelled) return;
+      if (stream.broadcastTimer) { clearTimeout(stream.broadcastTimer); stream.broadcastTimer = 0; }
+      stream.status = "error";
+      stream.errorMessage = errorMessage(err);
+      broadcastToStreamSubscribers(stream, { type: "stream-error", message: stream.errorMessage });
+      if (stream.originPort) {
+        safePost(stream.originPort, { type: "error", message: stream.errorMessage });
+        try { stream.originPort.disconnect(); } catch (_) {}
+      }
     });
   });
 }
@@ -957,7 +1118,7 @@ function handleSessionPort(port) {
     };
     if (sess.mode === "editorial") {
       runEditorial(
-        { markdown: sess.markdown, settings: sess.settings, editorialMode: sess.editorialMode },
+        { markdown: sess.markdown, settings: sess.settings, editorialMode: sess.editorialMode, theme: sess.theme || null },
         port, ctx
       ).catch((err) => {
         if (cancelled) return;
@@ -1064,8 +1225,9 @@ async function runTranslate({ markdown, settings }, port, ctx) {
 const editorialPromptCache = {};
 const EDITORIAL_PROMPT_FILES = {
   slides: "prompts/editorial-layout.md",
-  report: "prompts/editorial-report.md",
-  dashboard: "prompts/editorial-dashboard.md"
+  visualization: "prompts/editorial-visualization.md",
+  report: "prompts/editorial-visualization.md",
+  dashboard: "prompts/editorial-visualization.md"
 };
 
 async function loadEditorialPrompt(mode) {
@@ -1079,18 +1241,34 @@ async function loadEditorialPrompt(mode) {
   return editorialPromptCache[key];
 }
 
-async function runEditorial({ markdown, settings, editorialMode }, port, ctx) {
+async function runEditorial({ markdown, settings, editorialMode, theme }, port, ctx) {
   const opts = settings || {};
-  const systemPrompt = await loadEditorialPrompt(editorialMode);
-  const userPrompt =
-    "这是自动化调用，跳过方案描述，直接输出完整 HTML。不要用 markdown 代码块包裹，直接输出 HTML 源码。\n\n" +
-    "---\n\n" + markdown;
+  const mode = editorialMode || "slides";
+  const isSlidesMode = mode === "slides";
+  const systemPrompt = await loadEditorialPrompt(mode);
+  const themeHint = (DesignPrimitives && theme)
+    ? ("\n" + DesignPrimitives.buildThemePromptHint(theme, isSlidesMode ? "slides" : "visualization") + "\n")
+    : "";
+  const userPrompt = isSlidesMode
+    ? (
+        "这是自动化一次性调用：不要提问、不要输出方案说明、不要使用 markdown 代码块包裹。\n" +
+        "请直接从 === DECK === 开始输出（包含共享字体与 CSS），接着按顺序输出 === SLIDE 1 ===、=== SLIDE 2 === ... 每一页幻灯片。\n" +
+        themeHint + "\n---\n\n" + markdown
+      )
+    : (
+        "这是自动化一次性调用：不要提问、不要输出方案说明、不要使用 markdown 代码块包裹。\n" +
+        "请根据文档内容与信息密度，自动选择最合适的交互式可视化形态（出版级长文报告、12 栏 Bento 分析仪表盘，或混合形态），直接从 <!DOCTYPE html> 开始输出完整 HTML 源码。\n" +
+        "保留原文全部实质性深度，确保所有筛选、排序、图表与交互真实可用，且严禁编造数据。\n" +
+        themeHint + "\n---\n\n" + markdown
+      );
 
   const result = await streamWithModel({
     prompt: userPrompt,
     systemPrompt,
     opts,
     ctx,
+    temperature: isSlidesMode ? 0.65 : 0.5,
+    inactivityTimeoutMs: 180_000,
     onChunk: (_delta, accum) => {
       safePost(port, { type: "chunk", text: accum });
     },
@@ -1110,9 +1288,18 @@ async function runEditorial({ markdown, settings, editorialMode }, port, ctx) {
     return;
   }
 
-  let html = result.output;
-  const fence = String(html || "").trim().match(/^```(?:html)?\s*\r?\n([\s\S]*)\r?\n```$/i);
-  if (fence) html = fence[1];
+  let html = String(result.output || "");
+  if (isSlidesMode) {
+    const fence = html.trim().match(/^```(?:html|markdown|md)?\s*\r?\n([\s\S]*)\r?\n```$/i);
+    if (fence) html = fence[1];
+    const firstDelim = html.search(/^[ \t]*===[ \t]*(?:DECK|SLIDE[ \t]+\d+)[ \t]*===[ \t]*$/im);
+    if (firstDelim > 0) html = html.slice(firstDelim);
+  } else if (EditorialRuntime && typeof EditorialRuntime.stripEditorialOutput === "function") {
+    html = EditorialRuntime.stripEditorialOutput(html);
+  } else {
+    const fence = html.trim().match(/^```(?:html|markdown|md)?\s*\r?\n([\s\S]*)\r?\n```$/i);
+    if (fence) html = fence[1];
+  }
 
   safePost(port, { type: "done", text: html });
   try { port.disconnect(); } catch (_) {}
@@ -1125,7 +1312,7 @@ async function runEditorial({ markdown, settings, editorialMode }, port, ctx) {
 // (translate restores tokens; rewrite emits the raw partial text).
 // onChunk receives both the raw delta and the running accumulator so
 // the caller can choose. Returns { success, output, model, error }.
-async function streamWithModel({ prompt, systemPrompt, opts, ctx, onChunk, onActivity }) {
+async function streamWithModel({ prompt, systemPrompt, opts, ctx, onChunk, onActivity, temperature, inactivityTimeoutMs }) {
   const provider = opts.provider === "openai" ? "openai" : "google";
   const models = provider === "google"
     ? Core.orderSelectedFirst(Core.GOOGLE_MODEL_OPTIONS, opts.model)
@@ -1164,14 +1351,16 @@ async function streamWithModel({ prompt, systemPrompt, opts, ctx, onChunk, onAct
         if (provider === "google") {
           await streamGoogleAiStudio({
             prompt, systemPrompt, model, apiKey: opts.apiKey,
-            signal: aborter.signal, onChunk: wrappedOnChunk
+            signal: aborter.signal, onChunk: wrappedOnChunk,
+            temperature, inactivityTimeoutMs
           });
         } else {
           await streamOpenAiCompatible({
             prompt, systemPrompt, model, apiKey: opts.apiKey,
             baseUrl: opts.baseUrl,
             signal: aborter.signal, onChunk: wrappedOnChunk,
-            onActivity: onActivity || null
+            onActivity: onActivity || null,
+            temperature, inactivityTimeoutMs
           });
         }
         success = true;
@@ -1373,7 +1562,7 @@ function createInactivityController(parentSignal, timeoutMs) {
 
 // ── Google AI Studio (streamGenerateContent) ───────────────────────
 
-async function streamGoogleAiStudio({ prompt, systemPrompt, model, apiKey, signal, onChunk }) {
+async function streamGoogleAiStudio({ prompt, systemPrompt, model, apiKey, signal, onChunk, temperature, inactivityTimeoutMs }) {
   if (!apiKey) throw new Error("Missing Google AI Studio API key");
 
   const url =
@@ -1383,13 +1572,16 @@ async function streamGoogleAiStudio({ prompt, systemPrompt, model, apiKey, signa
 
   const body = {
     contents: [{ role: "user", parts: [{ text: prompt }] }],
-    generationConfig: { temperature: 0.2 }
+    generationConfig: { temperature: typeof temperature === "number" ? temperature : 0.2 }
   };
   if (systemPrompt) {
     body.systemInstruction = { parts: [{ text: systemPrompt }] };
   }
 
-  const timeoutCtrl = createInactivityController(signal, STREAM_INACTIVITY_TIMEOUT_MS);
+  const timeoutCtrl = createInactivityController(
+    signal,
+    typeof inactivityTimeoutMs === "number" && inactivityTimeoutMs > 0 ? inactivityTimeoutMs : STREAM_INACTIVITY_TIMEOUT_MS
+  );
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -1432,7 +1624,7 @@ async function streamGoogleAiStudio({ prompt, systemPrompt, model, apiKey, signa
 
 // ── OpenAI-compatible chat.completions ─────────────────────────────
 
-async function streamOpenAiCompatible({ prompt, systemPrompt, model, apiKey, baseUrl, signal, onChunk, onActivity }) {
+async function streamOpenAiCompatible({ prompt, systemPrompt, model, apiKey, baseUrl, signal, onChunk, onActivity, temperature, inactivityTimeoutMs }) {
   if (!apiKey) throw new Error("Missing API key");
 
   const url = Core.buildOpenAiChatCompletionsUrl(
@@ -1447,10 +1639,13 @@ async function streamOpenAiCompatible({ prompt, systemPrompt, model, apiKey, bas
     model: model || Core.OPENAI_DEFAULT_MODEL,
     messages,
     stream: true,
-    temperature: 0.2
+    temperature: typeof temperature === "number" ? temperature : 0.2
   };
 
-  const timeoutCtrl = createInactivityController(signal, STREAM_INACTIVITY_TIMEOUT_MS);
+  const timeoutCtrl = createInactivityController(
+    signal,
+    typeof inactivityTimeoutMs === "number" && inactivityTimeoutMs > 0 ? inactivityTimeoutMs : STREAM_INACTIVITY_TIMEOUT_MS
+  );
   try {
     const res = await fetch(url, {
       method: "POST",

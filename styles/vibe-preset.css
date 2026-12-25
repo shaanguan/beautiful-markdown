@@ -181,7 +181,7 @@ html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-
 
 /* ── Links, wikilinks & tags ── */
 /* Fine underline resting cleanly below CJK glyphs; solidifies on hover. */
-html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-rendered:not(:has(.bsw-open-empty)) a:not(.bsw-heading-anchor):not(.tag):not(.internal-link) {
+html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-rendered:not(:has(.bsw-open-empty)) a:not(.bsw-heading-anchor):not(.tag):not(.internal-link):not(.bsw-fm-link) {
   color: var(--bsw-vibe-link) !important;
   text-decoration-line: underline !important;
   text-decoration-thickness: 1px !important;
@@ -189,7 +189,7 @@ html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-
   text-decoration-color: color-mix(in srgb, var(--bsw-vibe-link) 34%, transparent) !important;
   transition: text-decoration-color 0.15s ease, color 0.15s ease;
 }
-html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-rendered:not(:has(.bsw-open-empty)) a:not(.bsw-heading-anchor):not(.tag):not(.internal-link):hover {
+html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-rendered:not(:has(.bsw-open-empty)) a:not(.bsw-heading-anchor):not(.tag):not(.internal-link):not(.bsw-fm-link):hover {
   color: var(--bsw-vibe-link-hover) !important;
   text-decoration-color: currentColor !important;
 }
@@ -467,10 +467,6 @@ html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-
   text-align: center;
   margin-top: 0.5em;
 }
-html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-rendered:not(:has(.bsw-open-empty)) .bsw-fm-container:not(.is-collapsed) {
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--bsw-vibe-hairline);
-}
 html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-rendered:not(:has(.bsw-open-empty)) .callout {
   border-radius: var(--bsw-theme-component-radius) !important;
 }
@@ -498,7 +494,7 @@ html:not([data-bsw-preset]) body.theme-dark .app-container .markdown-preview-vie
   html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-rendered:not(:has(.bsw-open-empty)) table > tbody > tr:hover > td {
     background: transparent !important;
   }
-  html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-rendered:not(:has(.bsw-open-empty)) a:not(.bsw-heading-anchor):not(.tag) {
+  html:not([data-bsw-preset]) body .app-container .markdown-preview-view.markdown-rendered:not(:has(.bsw-open-empty)) a:not(.bsw-heading-anchor):not(.tag):not(.bsw-fm-link) {
     color: inherit !important;
   }
 }

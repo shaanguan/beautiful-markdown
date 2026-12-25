@@ -933,23 +933,18 @@
       edMenu.setAttribute("role", "menu");
       edMenu.hidden = true;
       var edModes = [
-        { value: "slides", label: "AI Slides", icon:
-          '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 -960 960 960" fill="currentColor">' +
-          '<path d="m380-300 280-180-280-180v360ZM200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560' +
-          'q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0-560v560-560Z"/></svg>' },
-        { value: "report", label: "AI Report", icon:
-          '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 -960 960 960" fill="currentColor">' +
-          '<path d="M240-80q-50 0-85-35t-35-85v-120h120v-560h600v680q0 50-35 85t-85 35H240Zm480-80' +
-          'q17 0 28.5-11.5T760-200v-600H320v480h360v120q0 17 11.5 28.5T720-160ZM360-600v-80h360v80H360Z' +
-          'm0 120v-80h360v80H360ZM240-160h360v-80H200v40q0 17 11.5 28.5T240-160Zm0 0h-40 400-360Z"/></svg>' },
-        { value: "dashboard", label: "AI Dashboard", icon:
+        { value: "visualization", label: "Visualization", icon:
           '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 -960 960 960" fill="currentColor">' +
           '<path d="M160-200q-33 0-56.5-23.5T80-280v-400q0-33 23.5-56.5T160-760h640q33 0 56.5 23.5T880-680v400' +
           'q0 33-23.5 56.5T800-200H160Zm400-320h240v-160H560v160ZM160-280h320v-400H160v400Zm160-140' +
           'q-25 0-42.5-17.5T260-480q0-25 17.5-42.5T320-540q25 0 42.5 17.5T380-480q0 25-17.5 42.5T320-420Z' +
-          'm240 140h240v-160H560v160Z"/></svg>' }
+          'm240 140h240v-160H560v160Z"/></svg>' },
+        { value: "slides", label: "Slides", icon:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 -960 960 960" fill="currentColor">' +
+          '<path d="m380-300 280-180-280-180v360ZM200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560' +
+          'q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0-560v560-560Z"/></svg>' }
       ];
-      // Translate item (first in AI menu) — click label → suggested lang; click arrow → expand inline lang list
+      // Translate item (first in menu) — click label → suggested lang; click arrow → expand inline lang list
       if (typeof opts.onTranslateWithLang === "function" && Array.isArray(opts.translateLanguages)) {
         var suggested = opts.suggestedTargetLang || "English";
         var nativeNames = {
@@ -967,7 +962,7 @@
         transLabel.setAttribute("role", "menuitem");
         transLabel.innerHTML =
           '<span class="bsw-width-option-icon">' + translateToolIcon() + '</span>' +
-          '<span class="bsw-width-option-label">AI Translate</span>';
+          '<span class="bsw-width-option-label">Translate</span>';
         transLabel.addEventListener("click", (ev) => {
           ev.stopPropagation();
           closeAllMenus();

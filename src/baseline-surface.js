@@ -6,7 +6,15 @@
 (function (root) {
   "use strict";
 
-  function createEditorialPill(onCancel) {
+  function createEditorialPill(onCancel, mode) {
+    var modeLabels = {
+      slides: "Slides",
+      visualization: "Visualization",
+      report: "Visualization",
+      dashboard: "Visualization"
+    };
+    var modeName = modeLabels[mode] || "";
+    var baseLabel = modeName ? ("Generating " + modeName + "…") : "Generating…";
     var el = document.createElement("div");
     el.id = "bsw-editorial-pill";
     el.setAttribute("role", "status");
@@ -14,7 +22,7 @@
     spinner.className = "bsw-pill-spinner";
     var label = document.createElement("span");
     label.className = "bsw-editorial-pill-label";
-    label.textContent = "Generating…";
+    label.textContent = baseLabel;
     var sep = document.createElement("span");
     sep.className = "bsw-editorial-pill-sep";
     sep.setAttribute("aria-hidden", "true");
@@ -30,10 +38,17 @@
     document.body.appendChild(el);
     var autoRemoveTimer = null;
     return {
-      update: function (tokens) {
-        label.textContent = tokens > 0
-          ? "Generating… " + tokens.toLocaleString() + " tokens"
-          : "Generating…";
+      update: function (tokens, slidesCount) {
+        if (slidesCount > 0) {
+          label.textContent = baseLabel + " " + slidesCount + " slides · " + tokens.toLocaleString() + " chars";
+        } else if (tokens > 0) {
+          label.textContent = baseLabel + " " + tokens.toLocaleString() + " chars";
+        } else {
+          label.textContent = baseLabel;
+        }
+      },
+      setStatus: function (text) {
+        if (text) label.textContent = text;
       },
       error: function (msg) {
         spinner.style.display = "none";
@@ -1345,27 +1360,40 @@
 
 
     function openEditorialResult(html, mode, sourceName, cacheKey) {
-      var isSlides = /=== SLIDE 1 ===/.test(html);
+      var isSlides = mode === "slides" || /===\s*(?:DECK|SLIDE\s+1)\s*===/i.test(html);
       var storageKey = isSlides ? "slidesHtml" : "editorialHtml";
       var page = isSlides ? "slides-player.html" : "editorial.html";
-      var data = {};
-      data[storageKey] = html;
-      chrome.storage.session.set(data, function () {
-        chrome.runtime.sendMessage({ type: "openExtensionPage", page: page });
-      });
-      // Download via background and cache path
-      var folders = { slides: "AI Slides", report: "AI Report", dashboard: "AI Dashboard" };
-      var folder = folders[mode] || "AI Slides";
+      var hostTheme = root.BaselineDesignPrimitives && typeof root.BaselineDesignPrimitives.captureHostTheme === "function"
+        ? root.BaselineDesignPrimitives.captureHostTheme()
+        : null;
       var rawBase = (sourceName || "document").replace(/\.[^.]+$/, "");
       var base = root.BaselineShared && typeof root.BaselineShared.sanitizeFilenamePart === "function"
         ? root.BaselineShared.sanitizeFilenamePart(rawBase, "document")
         : rawBase;
+      var data = {};
+      data[storageKey] = html;
+      if (isSlides) {
+        data.slidesTitle = base;
+        if (hostTheme) data.slidesTheme = hostTheme;
+      } else {
+        data.editorialMode = "visualization";
+        data.editorialTitle = base;
+        if (hostTheme) data.editorialTheme = hostTheme;
+      }
+      chrome.storage.session.set(data, function () {
+        chrome.runtime.sendMessage({ type: "openExtensionPage", page: page });
+      });
+      // Download via background and cache path
+      var folders = { slides: "Slides", visualization: "Visualization", report: "Visualization", dashboard: "Visualization" };
+      var folder = folders[mode] || "Slides";
       var dlFilename = "Beautiful Markdown/" + folder + "/" + base + ".html";
       chrome.runtime.sendMessage({
         type: "downloadEditorial",
+        editorialMode: mode,
         html: html,
         filename: dlFilename,
-        cacheKey: cacheKey
+        cacheKey: cacheKey,
+        theme: hostTheme
       });
     }
 
@@ -1384,32 +1412,55 @@
       }
 
       var m = mode || "slides";
+      var hostTheme = root.BaselineDesignPrimitives && typeof root.BaselineDesignPrimitives.captureHostTheme === "function"
+        ? root.BaselineDesignPrimitives.captureHostTheme()
+        : null;
+      var modeNames = { slides: "Slides", visualization: "Visualization", report: "Visualization", dashboard: "Visualization" };
+      var modeLabel = modeNames[m] || "Visualization";
 
-      // Run AI via port, show loading on current page
+      // Run AI via port; the background opens a live streaming preview tab immediately.
       return new Promise(function (resolve) {
         var port;
         try { port = chrome.runtime.connect({ name: "editorial-direct" }); }
         catch (e) { resolve({ error: "无法连接后台服务" }); return; }
 
         var pill = createEditorialPill(function () {
+          try { port.postMessage({ type: "cancelEditorial" }); } catch (_) {}
           try { port.disconnect(); } catch (_) {}
           pill.remove();
-        });
+        }, m);
 
         var settled = false;
+        var streamOpened = false;
+        var autoHideTimer = null;
         port.onMessage.addListener(function (msg) {
           if (!msg || settled) return;
-          if (msg.type === "chunk") {
-            pill.update(msg.tokens || 0);
+          if (msg.type === "stream-opened") {
+            streamOpened = true;
+            if (typeof pill.setStatus === "function") {
+              pill.setStatus("Streaming " + modeLabel + " in new tab…");
+            } else {
+              pill.update(0, 0);
+            }
+            if (autoHideTimer) clearTimeout(autoHideTimer);
+            autoHideTimer = setTimeout(function () {
+              if (!settled) pill.remove();
+            }, 4500);
+            return;
+          }
+          if (msg.type === "chunk" && !streamOpened) {
+            pill.update(msg.tokens || 0, msg.slidesCount || 0);
           }
           if (msg.type === "done") {
             settled = true;
+            if (autoHideTimer) clearTimeout(autoHideTimer);
             pill.remove();
             try { port.disconnect(); } catch (_) {}
             return resolve();
           }
           if (msg.type === "error") {
             settled = true;
+            if (autoHideTimer) clearTimeout(autoHideTimer);
             try { port.disconnect(); } catch (_) {}
             pill.error(msg.message || "生成失败");
             return resolve();
@@ -1419,8 +1470,13 @@
         port.onDisconnect.addListener(function () {
           if (settled) return;
           settled = true;
+          if (autoHideTimer) clearTimeout(autoHideTimer);
           var err = chrome.runtime.lastError;
-          pill.error((err && err.message) || "生成中断");
+          if (streamOpened) {
+            pill.remove();
+          } else {
+            pill.error((err && err.message) || "生成中断");
+          }
           return resolve();
         });
 
@@ -1429,7 +1485,8 @@
           markdown: markdown,
           settings: translatorSettings,
           editorialMode: m,
-          sourceName: fileName || "untitled.md"
+          sourceName: fileName || "untitled.md",
+          theme: hostTheme
         });
       });
     }
